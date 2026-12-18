@@ -18,7 +18,8 @@ import {
   calculateFinanceSummary,
   FinanceSummary,
   serializeEnrollment,
-  serializePayment,
+  serializePaymentsWithUrls,
+  serializePaymentWithUrl,
 } from '../training/training.serializers';
 import {
   CreateExpenseInput,
@@ -302,7 +303,7 @@ export async function getFinanceEnrollmentDetail(
     .where(eq(payments.enrollmentId, enrollmentId))
     .orderBy(desc(payments.date), desc(payments.createdAt));
 
-  return serializeFinanceEnrollmentDetail({
+  const detail = serializeFinanceEnrollmentDetail({
     enrollment: row.enrollment,
     student: row.student,
     cohort: row.cohort,
@@ -310,6 +311,11 @@ export async function getFinanceEnrollmentDetail(
     mentor: row.mentor,
     payments: paymentRows,
   });
+
+  return {
+    ...detail,
+    payments: await serializePaymentsWithUrls(paymentRows),
+  };
 }
 
 export async function updateEnrollmentDiscount(
@@ -411,7 +417,7 @@ export async function createPayment(
       mimeType: file.mimetype,
       folder: 'receipts',
     });
-    receiptUrl = uploaded.url;
+    receiptUrl = uploaded.storedRef;
     receiptName = uploaded.originalName;
   }
 
@@ -437,7 +443,7 @@ export async function createPayment(
   const financeSummary = await computeEnrollmentFinanceSummary(enrollment);
 
   return {
-    payment: serializePayment(created),
+    payment: await serializePaymentWithUrl(created),
     financeSummary,
   };
 }
@@ -495,7 +501,7 @@ export async function updatePayment(
       mimeType: file.mimetype,
       folder: 'receipts',
     });
-    updates.receiptUrl = uploaded.url;
+    updates.receiptUrl = uploaded.storedRef;
     updates.receiptName = uploaded.originalName;
   }
 
@@ -512,7 +518,7 @@ export async function updatePayment(
   const financeSummary = await computeEnrollmentFinanceSummary(enrollment);
 
   return {
-    payment: serializePayment(updated),
+    payment: await serializePaymentWithUrl(updated),
     financeSummary,
   };
 }
@@ -575,13 +581,18 @@ export async function getStudentBilling(actor: AuthUser): Promise<SerializedStud
     .where(eq(payments.enrollmentId, row.enrollment.id))
     .orderBy(desc(payments.date), desc(payments.createdAt));
 
-  return serializeStudentBilling({
+  const billing = serializeStudentBilling({
     enrollment: row.enrollment,
     cohort: row.cohort,
     track: row.track,
     mentor: row.mentor,
     payments: paymentRows,
   });
+
+  return {
+    ...billing,
+    payments: await serializePaymentsWithUrls(paymentRows),
+  };
 }
 
 export async function getMentorEarnings(actor: AuthUser): Promise<SerializedMentorEarnings> {

@@ -23,6 +23,7 @@ export interface UploadFileInput {
 export interface StoredFileResult {
   key: string;
   url: string;
+  storedRef: string;
   originalName: string;
   mimeType: string;
   size: number;
@@ -105,6 +106,7 @@ export async function uploadFile(input: UploadFileInput): Promise<StoredFileResu
     return {
       key,
       url,
+      storedRef: env.S3_PUBLIC_BASE_URL ? url : key,
       originalName: input.originalName,
       mimeType: input.mimeType,
       size: input.buffer.length,
@@ -119,10 +121,36 @@ export async function uploadFile(input: UploadFileInput): Promise<StoredFileResu
   return {
     key,
     url: `/uploads/${key}`,
+    storedRef: `/uploads/${key}`,
     originalName: input.originalName,
     mimeType: input.mimeType,
     size: input.buffer.length,
   };
+}
+
+/**
+ * Resolve a stored receipt reference into a usable URL.
+ * Stored S3 object keys (e.g. `receipts/...`) are signed on demand so links never expire.
+ */
+export async function resolveFileUrl(storedValue: string | null): Promise<string | null> {
+  if (!storedValue) return null;
+
+  if (
+    storedValue.startsWith('http://') ||
+    storedValue.startsWith('https://') ||
+    storedValue.startsWith('/uploads/')
+  ) {
+    return storedValue;
+  }
+
+  if (env.STORAGE_DRIVER === 's3') {
+    if (env.S3_PUBLIC_BASE_URL) {
+      return `${env.S3_PUBLIC_BASE_URL.replace(/\/$/, '')}/${storedValue}`;
+    }
+    return getSignedDownloadUrl(storedValue);
+  }
+
+  return `/uploads/${storedValue}`;
 }
 
 export async function getSignedDownloadUrl(key: string, expiresInSeconds = 3600): Promise<string> {

@@ -4,12 +4,14 @@ import express, { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './docs/swagger';
+import { announcementsRouter } from './modules/announcements/announcements.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import { cohortsRouter } from './modules/cohorts/cohorts.routes';
 import { financeRouter } from './modules/finance/finance.routes';
 import { mentorsRouter } from './modules/mentors/mentors.routes';
 import { sessionsRouter } from './modules/sessions/sessions.routes';
 import { studentsRouter } from './modules/students/students.routes';
+import { tasksRouter } from './modules/tasks/tasks.routes';
 import { tracksRouter } from './modules/tracks/tracks.routes';
 import { checkDatabaseConnection } from './config/db';
 import { env } from './config/env';
@@ -120,10 +122,8 @@ export function createApp() {
   app.use('/api/v1/students', studentsRouter);
   app.use('/api/v1/finance', financeRouter);
   app.use('/api/v1/sessions', sessionsRouter);
-
-  // Feature routes will be mounted here step by step:
-  // /api/v1/auth, /api/v1/tracks, /api/v1/cohorts, /api/v1/mentors, /api/v1/students, /api/v1/finance, /api/v1/sessions (done)
-  // /api/v1/tasks, /api/v1/announcements
+  app.use('/api/v1/tasks', tasksRouter);
+  app.use('/api/v1/announcements', announcementsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

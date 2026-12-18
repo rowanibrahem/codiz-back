@@ -5,6 +5,7 @@ import {
   tracks,
   users,
 } from '../../db/schema';
+import { resolveFileUrl } from '../../services/storage';
 import { SerializedUser, serializeUser } from '../auth/auth.serializer';
 import { todayIsoDate } from './training.helpers';
 
@@ -245,6 +246,20 @@ export function serializePayment(payment: PaymentRow): SerializedPayment {
     createdAt: payment.createdAt.toISOString(),
     updatedAt: payment.updatedAt.toISOString(),
   };
+}
+
+export async function serializePaymentWithUrl(payment: PaymentRow): Promise<SerializedPayment> {
+  const base = serializePayment(payment);
+  return {
+    ...base,
+    receiptUrl: await resolveFileUrl(base.receiptUrl),
+  };
+}
+
+export async function serializePaymentsWithUrls(
+  rows: PaymentRow[]
+): Promise<SerializedPayment[]> {
+  return Promise.all(rows.map(serializePaymentWithUrl));
 }
 
 export function serializeStudentListItem(input: {

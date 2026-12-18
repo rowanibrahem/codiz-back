@@ -214,25 +214,33 @@ export const sessionAttendance = pgTable(
   ]
 );
 
-export const tasks = pgTable('tasks', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  code: text('code').notNull().unique(),
-  cohortId: uuid('cohort_id')
-    .notNull()
-    .references(() => cohorts.id, { onDelete: 'cascade' }),
-  title: text('title').notNull(),
-  description: text('description'),
-  status: taskStatusEnum('status').default('todo').notNull(),
-  priority: taskPriorityEnum('priority').default('medium').notNull(),
-  labels: text('labels').array().default([]).notNull(),
-  createdBy: uuid('created_by')
-    .notNull()
-    .references(() => users.id),
-  dueDate: date('due_date'),
-  submissionUrl: text('submission_url'),
-  needsChanges: boolean('needs_changes').default(false).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const tasks = pgTable(
+  'tasks',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    code: text('code').notNull().unique(),
+    cohortId: uuid('cohort_id')
+      .notNull()
+      .references(() => cohorts.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').default('').notNull(),
+    status: taskStatusEnum('status').default('todo').notNull(),
+    priority: taskPriorityEnum('priority').default('medium').notNull(),
+    labels: text('labels').array().default([]).notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    dueDate: date('due_date').notNull(),
+    submissionUrl: text('submission_url'),
+    needsChanges: boolean('needs_changes').default(false).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('tasks_cohort_id_idx').on(table.cohortId),
+    index('tasks_status_idx').on(table.status),
+  ]
+);
 
 export const taskAssignees = pgTable(
   'task_assignees',
@@ -244,32 +252,46 @@ export const taskAssignees = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
   },
-  (table) => [primaryKey({ columns: [table.taskId, table.studentId] })]
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.studentId] }),
+    index('task_assignees_student_id_idx').on(table.studentId),
+  ]
 );
 
-export const taskComments = pgTable('task_comments', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  taskId: uuid('task_id')
-    .notNull()
-    .references(() => tasks.id, { onDelete: 'cascade' }),
-  authorId: uuid('author_id')
-    .notNull()
-    .references(() => users.id),
-  body: text('body').notNull(),
-  isReviewDecision: reviewDecisionEnum('is_review_decision'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const taskComments = pgTable(
+  'task_comments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id')
+      .notNull()
+      .references(() => users.id),
+    body: text('body').notNull(),
+    isReviewDecision: reviewDecisionEnum('is_review_decision'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('task_comments_task_id_idx').on(table.taskId)]
+);
 
-export const announcements = pgTable('announcements', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  cohortId: uuid('cohort_id').references(() => cohorts.id, { onDelete: 'cascade' }),
-  title: text('title').notNull(),
-  body: text('body').notNull(),
-  authorId: uuid('author_id')
-    .notNull()
-    .references(() => users.id),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const announcements = pgTable(
+  'announcements',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    cohortId: uuid('cohort_id').references(() => cohorts.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    authorId: uuid('author_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('announcements_cohort_id_idx').on(table.cohortId),
+    index('announcements_created_at_idx').on(table.createdAt),
+  ]
+);
 
 // ============================================================================
 // Relations

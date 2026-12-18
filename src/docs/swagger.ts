@@ -318,6 +318,87 @@ const attendanceRecordSchema = {
   },
 };
 
+const taskAssigneeSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    name: { type: 'string', example: 'Sara Mohamed' },
+    nameAr: { type: 'string', example: 'سارة محمد' },
+    avatarInitials: { type: 'string', example: 'SM' },
+  },
+};
+
+const taskCommentSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    taskId: { type: 'string', format: 'uuid' },
+    authorId: { type: 'string', format: 'uuid' },
+    authorName: { type: 'string', example: 'Ahmed Hassan' },
+    authorNameAr: { type: 'string', example: 'أحمد حسن' },
+    authorRole: { type: 'string', enum: ['admin', 'mentor', 'student'] },
+    body: { type: 'string', example: 'Great work! Clean component structure.' },
+    isReviewDecision: {
+      type: 'string',
+      enum: ['approved', 'changes_requested'],
+      nullable: true,
+    },
+    createdAt: { type: 'string', format: 'date-time' },
+  },
+};
+
+const taskItemSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    code: { type: 'string', example: 'CDZ-101' },
+    cohortId: { type: 'string', format: 'uuid' },
+    title: { type: 'string', example: 'Build Responsive Navbar Component' },
+    description: { type: 'string', example: 'Implement mobile drawer and keyboard navigation.' },
+    status: {
+      type: 'string',
+      enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
+      example: 'todo',
+    },
+    priority: { type: 'string', enum: ['low', 'medium', 'high'], example: 'medium' },
+    labels: { type: 'array', items: { type: 'string' }, example: ['frontend', 'ui'] },
+    createdBy: { type: 'string', format: 'uuid' },
+    dueDate: { type: 'string', format: 'date', example: '2026-12-25' },
+    submissionUrl: { type: 'string', format: 'uri', nullable: true },
+    needsChanges: { type: 'boolean', example: false },
+    assigneeIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+    assignees: { type: 'array', items: { $ref: '#/components/schemas/TaskAssignee' } },
+    commentsCount: { type: 'integer', example: 2 },
+    comments: { type: 'array', items: { $ref: '#/components/schemas/TaskComment' } },
+    createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+  },
+};
+
+const announcementSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    cohortId: { type: 'string', format: 'uuid', nullable: true },
+    cohort: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        name: { type: 'string', example: 'Frontend Cohort 01' },
+        nameAr: { type: 'string', example: 'دفعة الفرونت إند 01' },
+      },
+    },
+    title: { type: 'string', example: 'Demo Day Schedule Updated' },
+    body: { type: 'string', example: 'Final project presentations start Saturday at 7 PM.' },
+    authorId: { type: 'string', format: 'uuid' },
+    authorName: { type: 'string', example: 'Rowan' },
+    authorNameAr: { type: 'string', example: 'روان' },
+    authorRole: { type: 'string', enum: ['admin', 'mentor', 'student'] },
+    createdAt: { type: 'string', format: 'date-time' },
+  },
+};
+
 const studentListItemSchema = {
   type: 'object',
   properties: {
@@ -425,6 +506,8 @@ export const swaggerSpec = {
     { name: 'Students', description: 'Student accounts, enrollments, and 360-degree profiles' },
     { name: 'Finance', description: 'Student fees, receipts, mentor payouts, and company accounts' },
     { name: 'Sessions', description: 'Training sessions, fast attendance tracking, and feedback' },
+    { name: 'Tasks', description: 'Kanban task board, submissions, reviews, and comments' },
+    { name: 'Announcements', description: 'Cohort-specific and global training announcements' },
   ],
   components: {
     securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
@@ -473,6 +556,10 @@ export const swaggerSpec = {
       SessionListItem: sessionListItemSchema,
       SessionRosterItem: sessionRosterItemSchema,
       AttendanceRecord: attendanceRecordSchema,
+      TaskAssignee: taskAssigneeSchema,
+      TaskComment: taskCommentSchema,
+      TaskItem: taskItemSchema,
+      Announcement: announcementSchema,
     },
   },
   paths: {
@@ -2152,6 +2239,512 @@ export const swaggerSpec = {
           401: errorRef('Unauthorized'),
           403: errorRef('Forbidden'),
           404: errorRef('Session not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+
+    // =========================================================================
+    // Tasks
+    // =========================================================================
+    '/api/v1/tasks': {
+      get: {
+        tags: ['Tasks'],
+        summary: 'List Kanban tasks scoped by role (admin: all, mentor: own cohorts, student: own cohort)',
+        security: secured,
+        parameters: [
+          {
+            name: 'cohortId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'Filter tasks by cohort UUID',
+          },
+          {
+            name: 'status',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done'] },
+            description: 'Filter tasks by Kanban column status',
+          },
+          {
+            name: 'search',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Case-insensitive search across task title, code, and labels',
+          },
+          {
+            name: 'myTasksOnly',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['true', 'false'] },
+            description: 'When "true", return only tasks assigned to the authenticated user',
+          },
+        ],
+        responses: {
+          200: {
+            description: 'List of tasks with assignees and comments',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    tasks: {
+                      type: 'array',
+                      items: { $ref: '#/components/schemas/TaskItem' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Invalid query parameters'),
+          401: errorRef('Unauthorized'),
+          500: errorRef('Internal server error'),
+        },
+      },
+      post: {
+        tags: ['Tasks'],
+        summary: 'Create a Kanban task with auto-generated code (admin or assigned cohort mentor)',
+        security: secured,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['cohortId', 'title', 'dueDate'],
+                properties: {
+                  cohortId: { type: 'string', format: 'uuid' },
+                  title: { type: 'string', example: 'Build Responsive Navbar Component' },
+                  description: { type: 'string', example: 'Implement mobile drawer and keyboard navigation.' },
+                  status: {
+                    type: 'string',
+                    enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
+                    default: 'todo',
+                  },
+                  priority: { type: 'string', enum: ['low', 'medium', 'high'], default: 'medium' },
+                  labels: { type: 'array', items: { type: 'string' }, example: ['frontend', 'ui'] },
+                  assigneeIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+                  dueDate: { type: 'string', format: 'date', example: '2026-12-25' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Task created',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error or assignee not enrolled in cohort'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Cohort not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}': {
+      get: {
+        tags: ['Tasks'],
+        summary: 'Get full task details with assignees and chronologically ordered comments',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        responses: {
+          200: {
+            description: 'Task details',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Invalid UUID'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+      patch: {
+        tags: ['Tasks'],
+        summary: 'Update task metadata, labels, or assignees (admin or assigned cohort mentor)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  description: { type: 'string' },
+                  priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+                  dueDate: { type: 'string', format: 'date' },
+                  labels: { type: 'array', items: { type: 'string' } },
+                  assigneeIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Task updated',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error, empty PATCH, or assignee not enrolled in cohort'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+      delete: {
+        tags: ['Tasks'],
+        summary: 'Delete a task and cascade assignees and comments (admin or assigned cohort mentor)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        responses: {
+          200: {
+            description: 'Task deleted',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    message: { type: 'string', example: 'Task deleted successfully' },
+                    id: { type: 'string', format: 'uuid' },
+                  },
+                },
+              },
+            },
+          },
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/move': {
+      patch: {
+        tags: ['Tasks'],
+        summary: 'Move a task card to another Kanban status column (students: assigned tasks only, cannot move to done)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                properties: {
+                  status: {
+                    type: 'string',
+                    enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Task status updated',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden (student not assigned or attempted move to done)'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/submission': {
+      patch: {
+        tags: ['Tasks'],
+        summary: 'Update task submission URL and optionally submit for review (admin, cohort mentor, or assigned student)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['submissionUrl'],
+                properties: {
+                  submissionUrl: {
+                    type: 'string',
+                    nullable: true,
+                    example: 'https://github.com/codiz/navbar-pr-12',
+                    description: 'Valid URL, or empty string / null to clear',
+                  },
+                  submitForReview: { type: 'boolean', default: false },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Task submission updated',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/review': {
+      post: {
+        tags: ['Tasks'],
+        summary: 'Approve a task or request changes inside a transaction (admin or assigned cohort mentor)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['decision'],
+                properties: {
+                  decision: { type: 'string', enum: ['approved', 'changes_requested'] },
+                  note: { type: 'string', example: 'Please fix mobile padding on small viewports.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Review decision recorded and task updated',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                    comment: { $ref: '#/components/schemas/TaskComment' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/comments': {
+      post: {
+        tags: ['Tasks'],
+        summary: 'Add a comment to a task within cohort scope (admin, mentor, or student)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['body'],
+                properties: {
+                  body: { type: 'string', example: 'Pushed the responsive fixes to the PR.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Comment created',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    comment: { $ref: '#/components/schemas/TaskComment' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+
+    // =========================================================================
+    // Announcements
+    // =========================================================================
+    '/api/v1/announcements': {
+      get: {
+        tags: ['Announcements'],
+        summary: 'List announcements scoped by role (newest first)',
+        security: secured,
+        parameters: [
+          {
+            name: 'cohortId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'Optional cohort UUID filter (still constrained by role scope)',
+          },
+        ],
+        responses: {
+          200: {
+            description: 'List of announcements',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    announcements: {
+                      type: 'array',
+                      items: { $ref: '#/components/schemas/Announcement' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Invalid query parameters'),
+          401: errorRef('Unauthorized'),
+          500: errorRef('Internal server error'),
+        },
+      },
+      post: {
+        tags: ['Announcements'],
+        summary: 'Create a cohort-specific or global announcement (admin or mentor)',
+        security: secured,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['title', 'body'],
+                properties: {
+                  cohortId: {
+                    oneOf: [
+                      { type: 'string', format: 'uuid' },
+                      { type: 'string', enum: ['all'] },
+                    ],
+                    nullable: true,
+                    description: 'Target cohort UUID, or "all" / null for all cohorts',
+                  },
+                  title: { type: 'string', example: 'Demo Day Schedule Updated' },
+                  body: { type: 'string', example: 'Final project presentations start Saturday at 7 PM.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Announcement created',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    announcement: { $ref: '#/components/schemas/Announcement' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Cohort not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/announcements/{id}': {
+      delete: {
+        tags: ['Announcements'],
+        summary: 'Delete an announcement (admin or the mentor who authored it)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Announcement UUID')],
+        responses: {
+          200: {
+            description: 'Announcement deleted',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    message: { type: 'string', example: 'Announcement deleted successfully' },
+                    id: { type: 'string', format: 'uuid' },
+                  },
+                },
+              },
+            },
+          },
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Announcement not found'),
           500: errorRef('Internal server error'),
         },
       },

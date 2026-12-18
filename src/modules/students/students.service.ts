@@ -27,7 +27,7 @@ import {
   calculateFinanceSummary,
   serializeCohort,
   serializeEnrollment,
-  serializePayment,
+  serializePaymentsWithUrls,
   SerializedStudentListItem,
   serializeStudentListItem,
   serializeTrack,
@@ -373,7 +373,7 @@ export async function getStudentProfile(actor: AuthUser, enrollmentId: string) {
       nextDueDate: row.enrollment.nextDueDate,
       totalPaid,
     }),
-    payments: paymentRows.map(serializePayment),
+    payments: await serializePaymentsWithUrls(paymentRows),
     attendanceSummary: {
       rate: attendanceRate,
       totalSessions: cohortSessions.length,
