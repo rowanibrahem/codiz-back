@@ -43,6 +43,13 @@
       "when": 1797619216272,
       "tag": "0005_tasks_and_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797631246194,
+      "tag": "0006_enrollment_custom_price",
+      "breakpoints": true
     }
   ]
 }

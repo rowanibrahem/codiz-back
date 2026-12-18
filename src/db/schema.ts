@@ -125,6 +125,7 @@ export const enrollments = pgTable('enrollments', {
     .references(() => users.id),
   status: enrollmentStatusEnum('status').default('active').notNull(),
   basePrice: integer('base_price').notNull(),
+  hasCustomPrice: boolean('has_custom_price').default(false).notNull(),
   discountAmount: integer('discount_amount').default(0).notNull(),
   discountReason: text('discount_reason'),
   nextDueDate: date('next_due_date'),

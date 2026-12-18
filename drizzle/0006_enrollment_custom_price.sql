@@ -1,0 +1,1 @@
+ALTER TABLE "enrollments" ADD COLUMN "has_custom_price" boolean DEFAULT false NOT NULL;

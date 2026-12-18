@@ -96,6 +96,7 @@ const enrollmentSchema = {
     mentorId: { type: 'string', format: 'uuid' },
     status: { type: 'string', enum: ['active', 'frozen', 'dropped', 'graduated'] },
     basePrice: { type: 'integer', example: 6000 },
+    hasCustomPrice: { type: 'boolean', example: false },
     discountAmount: { type: 'integer', example: 500 },
     discountReason: { type: 'string', nullable: true },
     nextDueDate: { type: 'string', format: 'date', nullable: true, example: '2026-02-15' },
@@ -144,6 +145,7 @@ const financeEnrollmentSchema = {
     track: { $ref: '#/components/schemas/Track' },
     mentor: { $ref: '#/components/schemas/User' },
     basePrice: { type: 'number', example: 6000 },
+    hasCustomPrice: { type: 'boolean', example: false },
     discountAmount: { type: 'number', example: 500 },
     discountReason: { type: 'string', nullable: true, example: 'Early bird' },
     nextDueDate: { type: 'string', format: 'date', nullable: true, example: '2026-02-15' },
@@ -180,6 +182,7 @@ const studentBillingSchema = {
     track: { $ref: '#/components/schemas/Track' },
     mentor: { $ref: '#/components/schemas/User' },
     basePrice: { type: 'number', example: 6000 },
+    hasCustomPrice: { type: 'boolean', example: false },
     discountAmount: { type: 'number', example: 500 },
     discountReason: { type: 'string', nullable: true },
     nextDueDate: { type: 'string', format: 'date', nullable: true },
@@ -1261,6 +1264,12 @@ export const swaggerSpec = {
                   initialPassword: { type: 'string', minLength: 6, example: 'Student@123' },
                   cohortId: { type: 'string', format: 'uuid' },
                   mentorId: { type: 'string', format: 'uuid' },
+                  basePrice: {
+                    type: 'integer',
+                    minimum: 0,
+                    example: 5000,
+                    description: 'Optional custom base price for this student (defaults to cohort.basePrice)',
+                  },
                   discountAmount: { type: 'integer', minimum: 0, default: 0, example: 500 },
                   discountReason: { type: 'string', nullable: true, example: 'Referral discount' },
                   nextDueDate: {
@@ -1479,7 +1488,7 @@ export const swaggerSpec = {
     '/api/v1/finance/enrollments/{enrollmentId}/discount': {
       patch: {
         tags: ['Finance'],
-        summary: 'Update enrollment discount (admin only)',
+        summary: 'Update enrollment discount and optional custom basePrice (admin only)',
         security: secured,
         parameters: [uuidPathParam('enrollmentId', 'Enrollment UUID')],
         requestBody: {
@@ -1490,6 +1499,12 @@ export const swaggerSpec = {
                 type: 'object',
                 required: ['discountAmount'],
                 properties: {
+                  basePrice: {
+                    type: 'integer',
+                    minimum: 0,
+                    example: 5000,
+                    description: 'Optional custom base price (sets hasCustomPrice = basePrice !== cohort.basePrice)',
+                  },
                   discountAmount: { type: 'integer', minimum: 0, example: 500 },
                   discountReason: { type: 'string', nullable: true, example: 'Early bird discount' },
                 },

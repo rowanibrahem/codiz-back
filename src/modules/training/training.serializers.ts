@@ -74,6 +74,7 @@ export interface SerializedEnrollment {
   mentorId: string;
   status: StudentStatus;
   basePrice: number;
+  hasCustomPrice: boolean;
   discountAmount: number;
   discountReason: string | null;
   nextDueDate: string | null;
@@ -223,6 +224,7 @@ export function serializeEnrollment(enrollment: EnrollmentRow): SerializedEnroll
     mentorId: enrollment.mentorId,
     status: enrollment.status,
     basePrice: enrollment.basePrice,
+    hasCustomPrice: enrollment.hasCustomPrice,
     discountAmount: enrollment.discountAmount,
     discountReason: enrollment.discountReason ?? null,
     nextDueDate: enrollment.nextDueDate ?? null,

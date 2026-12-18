@@ -31,6 +31,11 @@ export const createStudentSchema = z.object({
     .min(6, 'Initial password must be at least 6 characters'),
   cohortId: z.string().uuid('Invalid cohortId'),
   mentorId: z.string().uuid('Invalid mentorId'),
+  basePrice: z
+    .number()
+    .int('Base price must be a whole number')
+    .min(0, 'Base price must be a non-negative integer')
+    .optional(),
   discountAmount: z
     .number()
     .int()

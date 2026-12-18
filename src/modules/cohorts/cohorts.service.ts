@@ -250,7 +250,9 @@ export async function updateCohort(id: string, input: UpdateCohortInput) {
       await tx
         .update(enrollments)
         .set({ basePrice: input.basePrice!, updatedAt: now })
-        .where(eq(enrollments.cohortId, id));
+        .where(
+          and(eq(enrollments.cohortId, id), eq(enrollments.hasCustomPrice, false))
+        );
     });
   } else {
     await db.update(cohorts).set(updatePayload).where(eq(cohorts.id, id));

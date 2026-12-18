@@ -181,6 +181,18 @@ export async function createStudent(
         throw new AppError(404, 'Cohort not found', 'COHORT_NOT_FOUND');
       }
 
+      const effectiveBasePrice =
+        input.basePrice !== undefined ? input.basePrice : cohortRow.cohort.basePrice;
+      const hasCustomPrice = effectiveBasePrice !== cohortRow.cohort.basePrice;
+
+      if (input.discountAmount > effectiveBasePrice) {
+        throw new AppError(
+          400,
+          `Discount amount (${input.discountAmount}) cannot exceed base price (${effectiveBasePrice})`,
+          'DISCOUNT_EXCEEDS_BASE_PRICE'
+        );
+      }
+
       const [mentor] = await tx
         .select()
         .from(users)
@@ -219,7 +231,8 @@ export async function createStudent(
           cohortId: cohortRow.cohort.id,
           mentorId: mentor.id,
           status: 'active',
-          basePrice: cohortRow.cohort.basePrice,
+          basePrice: effectiveBasePrice,
+          hasCustomPrice,
           discountAmount: input.discountAmount,
           discountReason: input.discountReason ?? null,
           nextDueDate: input.nextDueDate ?? null,

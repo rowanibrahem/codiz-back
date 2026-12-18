@@ -182,7 +182,7 @@ Errors: `400 VALIDATION_ERROR`, `400 INVALID_MENTOR`, `403 FORBIDDEN`, `404 TRAC
 
 ### `PATCH /api/v1/cohorts/:id` (`admin` only)
 
-Request (at least one field required; updating `basePrice` also updates `enrollments.basePrice` for all enrollments in the cohort inside a transaction):
+Request (at least one field required; updating `basePrice` also updates `enrollments.basePrice` only for enrollments where `hasCustomPrice === false` inside a transaction):
 ```json
 {
   "basePrice": 7000,
@@ -366,7 +366,7 @@ Response `200`:
 
 ### `POST /api/v1/students` (`admin` only)
 
-Executed inside a single database transaction: creates `users` (`role: "student"`, `mustChangePassword: true`), creates `enrollments` (with cohort's `basePrice`), and if `initialPaymentAmount > 0`, creates an initial record in `payments`.
+Executed inside a single database transaction: creates `users` (`role: "student"`, `mustChangePassword: true`), creates `enrollments` (with optional custom `basePrice` — sets `hasCustomPrice = true` when different from `cohort.basePrice` — and allows up to 100% discount where `discountAmount <= effectiveBasePrice`), and if `initialPaymentAmount > 0`, creates an initial record in `payments`.
 
 Request:
 ```json
@@ -378,6 +378,7 @@ Request:
   "initialPassword": "Student@123",
   "cohortId": "uuid",
   "mentorId": "uuid",
+  "basePrice": 5000,
   "discountAmount": 500,
   "discountReason": "Referral discount",
   "nextDueDate": "2027-01-15",
@@ -408,6 +409,7 @@ Response `200`:
     "mentorId": "uuid",
     "status": "active",
     "basePrice": 6000,
+    "hasCustomPrice": false,
     "discountAmount": 500,
     "discountReason": "Early bird discount",
     "nextDueDate": "2026-02-15",

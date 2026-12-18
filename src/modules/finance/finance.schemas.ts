@@ -63,6 +63,11 @@ export const listFinanceEnrollmentsQuerySchema = z.object({
 });
 
 export const updateDiscountSchema = z.object({
+  basePrice: z
+    .number()
+    .int('Base price must be a whole number')
+    .min(0, 'Base price must be at least 0')
+    .optional(),
   discountAmount: z
     .number()
     .int('Discount amount must be a whole number')

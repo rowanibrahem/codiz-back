@@ -52,6 +52,7 @@ export interface SerializedFinanceEnrollment {
   track: SerializedTrack;
   mentor: SerializedUser;
   basePrice: number;
+  hasCustomPrice: boolean;
   discountAmount: number;
   discountReason: string | null;
   nextDueDate: string | null;
@@ -77,6 +78,7 @@ export interface SerializedStudentBilling {
   track: SerializedTrack;
   mentor: SerializedUser;
   basePrice: number;
+  hasCustomPrice: boolean;
   discountAmount: number;
   discountReason: string | null;
   nextDueDate: string | null;
@@ -164,6 +166,7 @@ export function serializeFinanceEnrollment(input: {
     track: serializeTrack(input.track),
     mentor: serializeUser(input.mentor),
     basePrice: summary.basePrice,
+    hasCustomPrice: input.enrollment.hasCustomPrice,
     discountAmount: summary.discountAmount,
     discountReason: summary.discountReason,
     nextDueDate: input.enrollment.nextDueDate ?? null,
@@ -232,6 +235,7 @@ export function serializeStudentBilling(input: {
     track: serializeTrack(input.track),
     mentor: serializeUser(input.mentor),
     basePrice: summary.basePrice,
+    hasCustomPrice: input.enrollment.hasCustomPrice,
     discountAmount: summary.discountAmount,
     discountReason: summary.discountReason,
     nextDueDate: input.enrollment.nextDueDate ?? null,

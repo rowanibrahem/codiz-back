@@ -322,20 +322,27 @@ export async function updateEnrollmentDiscount(
   enrollmentId: string,
   input: UpdateDiscountInput
 ) {
-  const [existing] = await db
-    .select()
+  const [row] = await db
+    .select({
+      enrollment: enrollments,
+      cohortBasePrice: cohorts.basePrice,
+    })
     .from(enrollments)
+    .innerJoin(cohorts, eq(enrollments.cohortId, cohorts.id))
     .where(eq(enrollments.id, enrollmentId))
     .limit(1);
 
-  if (!existing) {
+  if (!row) {
     throw new AppError(404, 'Enrollment not found', 'ENROLLMENT_NOT_FOUND');
   }
 
-  if (input.discountAmount > existing.basePrice) {
+  const nextBasePrice =
+    input.basePrice !== undefined ? input.basePrice : row.enrollment.basePrice;
+
+  if (input.discountAmount > nextBasePrice) {
     throw new AppError(
       400,
-      `Discount amount (${input.discountAmount}) cannot exceed base price (${existing.basePrice})`,
+      `Discount amount (${input.discountAmount}) cannot exceed base price (${nextBasePrice})`,
       'DISCOUNT_EXCEEDS_BASE_PRICE'
     );
   }
@@ -344,6 +351,11 @@ export async function updateEnrollmentDiscount(
     discountAmount: input.discountAmount,
     updatedAt: new Date(),
   };
+
+  if (input.basePrice !== undefined) {
+    updateFields.basePrice = input.basePrice;
+    updateFields.hasCustomPrice = input.basePrice !== row.cohortBasePrice;
+  }
 
   if (input.discountReason !== undefined) {
     updateFields.discountReason = input.discountReason;

@@ -26,6 +26,12 @@ paymentStatus = remaining === 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'unpaid';
 isOverdue = status === 'active' && remaining > 0 && nextDueDate != null && nextDueDate < todayUtcIso;
 ```
 
+### Custom Base Price & 100% Free Seat Support
+- `enrollments` includes `hasCustomPrice: boolean` (default `false`).
+- `PATCH /api/v1/finance/enrollments/:enrollmentId/discount` accepts optional `basePrice?: number (>= 0)` alongside `discountAmount` and `discountReason`.
+- When `basePrice` is provided, `hasCustomPrice` is set to `basePrice !== cohort.basePrice`, and `0 <= discountAmount <= newBasePrice` is enforced (`400 DISCOUNT_EXCEEDS_BASE_PRICE` otherwise).
+- A 100% discount (`discountAmount === basePrice`) is valid and produces `netPrice = 0`, `remaining = 0`, `percentPaid = 100`, `paymentStatus = "paid"`, `isOverdue = false`.
+
 ### Company Accounts Formulas
 ```ts
 collected = sum(all payments.amount);
