@@ -8,13 +8,37 @@ import { serializeUser } from './auth.serializer';
 
 const INVALID_CREDENTIALS = 'Invalid email or password';
 
-function expiresInSeconds(): number {
-  const raw = env.JWT_EXPIRES_IN;
+function parseDurationSeconds(raw: string, fallbackSeconds: number): number {
   const match = /^(\d+)([smhd])?$/.exec(raw);
-  if (!match) return 7 * 24 * 60 * 60;
+  if (!match) return fallbackSeconds;
   const n = Number(match[1]);
   const unit = { s: 1, m: 60, h: 3600, d: 86400 }[match[2] ?? 's'] as number;
   return n * unit;
+}
+
+function issueAuthTokens(user: { id: string; role: 'admin' | 'mentor' | 'student'; email: string }) {
+  const expiresIn = parseDurationSeconds(env.JWT_ACCESS_EXPIRES_IN, 15 * 60);
+  const refreshExpiresIn = parseDurationSeconds(env.JWT_REFRESH_EXPIRES_IN, 7 * 24 * 60 * 60);
+
+  const accessToken = jwt.sign(
+    { userId: user.id, role: user.role, email: user.email },
+    env.JWT_ACCESS_SECRET,
+    { expiresIn } as SignOptions
+  );
+
+  const refreshToken = jwt.sign(
+    { userId: user.id, role: user.role, email: user.email, type: 'refresh' },
+    env.JWT_REFRESH_SECRET,
+    { expiresIn: refreshExpiresIn } as SignOptions
+  );
+
+  return {
+    token: accessToken,
+    accessToken,
+    refreshToken,
+    expiresIn,
+    refreshExpiresIn,
+  };
 }
 
 async function findUserById(id: string) {
@@ -30,14 +54,32 @@ export async function login(emailInput: string, password: string) {
     throw new AppError(401, INVALID_CREDENTIALS, 'INVALID_CREDENTIALS');
   }
 
-  const expiresIn = expiresInSeconds();
-  const token = jwt.sign(
-    { userId: user.id, role: user.role, email: user.email },
-    env.JWT_SECRET,
-    { expiresIn } as SignOptions
-  );
+  const tokens = issueAuthTokens(user);
+  return { ...tokens, user: serializeUser(user) };
+}
 
-  return { token, expiresIn, user: serializeUser(user) };
+export async function refresh(refreshTokenInput: string) {
+  let decoded: { userId?: string; type?: string };
+  try {
+    decoded = jwt.verify(refreshTokenInput, env.JWT_REFRESH_SECRET) as {
+      userId?: string;
+      type?: string;
+    };
+  } catch (error) {
+    throw error;
+  }
+
+  if (!decoded.userId || decoded.type !== 'refresh') {
+    throw new AppError(401, 'Invalid refresh token', 'INVALID_TOKEN');
+  }
+
+  const user = await findUserById(decoded.userId);
+  if (!user) {
+    throw new AppError(401, 'User no longer exists', 'UNAUTHORIZED');
+  }
+
+  const tokens = issueAuthTokens(user);
+  return { ...tokens, user: serializeUser(user) };
 }
 
 export async function getMe(userId: string) {

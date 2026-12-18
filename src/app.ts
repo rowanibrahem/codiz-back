@@ -22,6 +22,24 @@ import { checkNeonAuthConnection } from './services/neonAuth';
 import { sealAnnouncementsQuery } from './services/realtime';
 import { checkStorageConnection } from './services/storage';
 
+function isOriginAllowed(origin: string | undefined, configured: string): boolean {
+  if (!origin || configured === '*') return true;
+
+  const allowedList = configured
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  return allowedList.some((pattern) => {
+    if (pattern === '*') return true;
+    if (pattern.includes('*')) {
+      const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      return new RegExp(`^${escaped}$`).test(origin);
+    }
+    return pattern === origin;
+  });
+}
+
 export function createApp() {
   const app = express();
 
@@ -32,7 +50,13 @@ export function createApp() {
   );
   app.use(
     cors({
-      origin: env.FRONTEND_URL,
+      origin: (origin, callback) => {
+        if (isOriginAllowed(origin, env.CORS_ORIGIN)) {
+          callback(null, true);
+        } else {
+          callback(null, false);
+        }
+      },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
@@ -46,7 +70,7 @@ export function createApp() {
     app.use('/uploads', express.static(path.resolve(env.LOCAL_UPLOAD_DIR)));
   }
 
-  app.get('/api/health', async (_req: Request, res: Response) => {
+  const healthHandler = async (_req: Request, res: Response) => {
     try {
       const database = await checkDatabaseConnection();
       res.status(200).json({
@@ -69,7 +93,11 @@ export function createApp() {
         },
       });
     }
-  });
+  };
+
+  app.get('/health', healthHandler);
+  app.get('/api/health', healthHandler);
+  app.get('/api/v1/health', healthHandler);
 
   app.get('/api/neon/status', async (_req: Request, res: Response) => {
     const [postgres, objectStorage, auth, aiGateway, functions, realtime] =

@@ -15,6 +15,14 @@ export async function login(req: Request, res: Response, next: NextFunction) {
   }
 }
 
+export async function refresh(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.status(200).json(await authService.refresh(req.body.refreshToken));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function me(req: Request, res: Response, next: NextFunction) {
   try {
     res.status(200).json(await authService.getMe(requireUserId(req)));

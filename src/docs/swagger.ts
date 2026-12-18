@@ -499,6 +499,7 @@ export const swaggerSpec = {
   info: { title: 'Codiz API', version: '1.0.0', description: 'Codiz Dashboard backend API' },
   servers: [{ url: '/' }],
   tags: [
+    { name: 'Health', description: 'Service and database health checks' },
     { name: 'Auth', description: 'Authentication and account endpoints' },
     { name: 'Tracks', description: 'Training tracks management' },
     { name: 'Cohorts', description: 'Training cohorts and financial rollups' },
@@ -564,6 +565,43 @@ export const swaggerSpec = {
   },
   paths: {
     // =========================================================================
+    // Health
+    // =========================================================================
+    '/api/health': {
+      get: {
+        tags: ['Health'],
+        summary: 'Check API service and Neon database health (also available at /health and /api/v1/health)',
+        responses: {
+          200: {
+            description: 'Service and database are healthy',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    status: { type: 'string', example: 'ok' },
+                    service: { type: 'string', example: 'codiz-back' },
+                    environment: { type: 'string', example: 'production' },
+                    branch: { type: 'string', nullable: true },
+                    timestamp: { type: 'string', format: 'date-time' },
+                    database: {
+                      type: 'object',
+                      properties: {
+                        ok: { type: 'boolean', example: true },
+                        latencyMs: { type: 'integer', example: 25 },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          503: { description: 'Database connection failed' },
+        },
+      },
+    },
+
+    // =========================================================================
     // Auth
     // =========================================================================
     '/api/v1/auth/login': {
@@ -593,8 +631,11 @@ export const swaggerSpec = {
                 schema: {
                   type: 'object',
                   properties: {
-                    token: { type: 'string' },
-                    expiresIn: { type: 'integer', example: 604800, description: 'Seconds' },
+                    token: { type: 'string', description: 'Access token (alias for backward compatibility)' },
+                    accessToken: { type: 'string' },
+                    refreshToken: { type: 'string' },
+                    expiresIn: { type: 'integer', example: 900, description: 'Access token TTL in seconds' },
+                    refreshExpiresIn: { type: 'integer', example: 604800, description: 'Refresh token TTL in seconds' },
                     user: { $ref: '#/components/schemas/User' },
                   },
                 },
@@ -603,6 +644,49 @@ export const swaggerSpec = {
           },
           400: errorRef('Validation error'),
           401: errorRef('Invalid email or password'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/auth/refresh': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Exchange a valid refresh token for a new access and refresh token pair',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['refreshToken'],
+                properties: {
+                  refreshToken: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Tokens refreshed',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    token: { type: 'string' },
+                    accessToken: { type: 'string' },
+                    refreshToken: { type: 'string' },
+                    expiresIn: { type: 'integer', example: 900 },
+                    refreshExpiresIn: { type: 'integer', example: 604800 },
+                    user: { $ref: '#/components/schemas/User' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Invalid or expired refresh token'),
           500: errorRef('Internal server error'),
         },
       },

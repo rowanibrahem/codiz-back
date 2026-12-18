@@ -5,9 +5,11 @@ dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const envSchema = z.object({
+  // Server & CORS
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
-  FRONTEND_URL: z.string().url().default('http://localhost:3000'),
+  FRONTEND_URL: z.string().optional(),
+  CORS_ORIGIN: z.string().optional(),
 
   // Neon Postgres
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -38,12 +40,22 @@ const envSchema = z.object({
   NEON_REALTIME_URL: z.string().optional(),
   NEON_REALTIME_SECRET: z.string().optional(),
 
-  // App JWT
+  // App JWT (Access & Refresh)
   JWT_SECRET: z
     .string()
     .min(16, 'JWT_SECRET must be at least 16 characters')
-    .default('codiz-dev-jwt-secret-change-in-production-32chars'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+    .optional(),
+  JWT_ACCESS_SECRET: z
+    .string()
+    .min(16, 'JWT_ACCESS_SECRET must be at least 16 characters')
+    .optional(),
+  JWT_REFRESH_SECRET: z
+    .string()
+    .min(16, 'JWT_REFRESH_SECRET must be at least 16 characters')
+    .optional(),
+  JWT_EXPIRES_IN: z.string().optional(),
+  JWT_ACCESS_EXPIRES_IN: z.string().optional(),
+  JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
 
   // Storage config
   STORAGE_DRIVER: z.enum(['local', 's3']).optional(),
@@ -75,8 +87,32 @@ const resolvedS3Region = data.AWS_REGION || data.S3_REGION || 'eu-central-1';
 const resolvedStorageDriver =
   data.STORAGE_DRIVER ?? (resolvedS3Endpoint && resolvedS3AccessKey ? 's3' : 'local');
 
+const resolvedCorsOrigin =
+  (data.CORS_ORIGIN && data.CORS_ORIGIN.trim()) ||
+  (data.FRONTEND_URL && data.FRONTEND_URL.trim()) ||
+  '*';
+
+const resolvedJwtAccessSecret =
+  data.JWT_ACCESS_SECRET ||
+  data.JWT_SECRET ||
+  'codiz-dev-jwt-secret-change-in-production-32chars';
+
+const resolvedJwtRefreshSecret =
+  data.JWT_REFRESH_SECRET ||
+  'codiz-dev-refresh-secret-change-in-production-32chars';
+
+const resolvedJwtAccessExpiresIn =
+  data.JWT_ACCESS_EXPIRES_IN || data.JWT_EXPIRES_IN || '15m';
+
 export const env = {
   ...data,
+  CORS_ORIGIN: resolvedCorsOrigin,
+  FRONTEND_URL: data.FRONTEND_URL || 'http://localhost:3000',
+  JWT_SECRET: resolvedJwtAccessSecret,
+  JWT_ACCESS_SECRET: resolvedJwtAccessSecret,
+  JWT_REFRESH_SECRET: resolvedJwtRefreshSecret,
+  JWT_EXPIRES_IN: resolvedJwtAccessExpiresIn,
+  JWT_ACCESS_EXPIRES_IN: resolvedJwtAccessExpiresIn,
   STORAGE_DRIVER: resolvedStorageDriver,
   S3_ENDPOINT: resolvedS3Endpoint,
   S3_ACCESS_KEY_ID: resolvedS3AccessKey,
