@@ -3,9 +3,8 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "baseUrl": ".",
     "paths": {
-      "@neon/realtime/server": ["node_modules/@neon/realtime/dist/server.d.ts"]
+      "@neon/realtime/server": ["./node_modules/@neon/realtime/dist/server.d.ts"]
     },
     "rootDir": "src",
     "outDir": "dist",
