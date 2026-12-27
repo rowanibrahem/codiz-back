@@ -365,7 +365,18 @@ const taskAttachmentSchema = {
     },
     mimeType: {
       type: 'string',
-      enum: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf', 'application/zip', 'text/plain'],
+      enum: [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'application/pdf',
+        'application/zip',
+        'text/plain',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ],
       example: 'image/png',
     },
     sizeBytes: { type: 'integer', example: 245760 },
@@ -2819,7 +2830,7 @@ export const swaggerSpec = {
                   file: {
                     type: 'string',
                     format: 'binary',
-                    description: 'Allowed types: PNG, JPEG, WebP, PDF, ZIP, TXT. Max size: 10 MB.',
+                    description: 'Allowed types: PNG, JPEG, WebP, PDF, ZIP, TXT, DOC, DOCX, XLS, XLSX. Max size: 10 MB.',
                   },
                 },
               },

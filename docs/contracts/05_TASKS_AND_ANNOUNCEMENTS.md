@@ -55,7 +55,11 @@ export interface TaskAttachment {
     | 'image/webp'
     | 'application/pdf'
     | 'application/zip'
-    | 'text/plain';
+    | 'text/plain'
+    | 'application/msword'
+    | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    | 'application/vnd.ms-excel'
+    | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   sizeBytes: number;
   createdAt: string; // ISO-8601
 }
@@ -348,7 +352,7 @@ export interface Announcement {
 
 - Content-Type: `multipart/form-data`
 - Field name: `file`
-- Allowed MIME types: `image/png`, `image/jpeg`, `image/webp`, `application/pdf`, `application/zip`, `text/plain`
+- Allowed MIME types: `image/png`, `image/jpeg`, `image/webp`, `application/pdf`, `application/zip`, `text/plain`, `application/msword` (.doc), `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (.docx), `application/vnd.ms-excel` (.xls), `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (.xlsx)
 - Max size: **10 MB**
 
 **Response `201 Created`:**

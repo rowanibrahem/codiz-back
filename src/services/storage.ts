@@ -43,6 +43,10 @@ const ALLOWED_TASK_ATTACHMENT_MIME_TYPES = new Set([
   'application/pdf',
   'application/zip',
   'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
 export const receiptUpload = multer({
@@ -75,7 +79,7 @@ export const taskAttachmentUpload = multer({
       cb(
         new AppError(
           400,
-          'Only PNG, JPEG, WebP images, PDF, ZIP, and TXT files are allowed',
+          'Only PNG, JPEG, WebP images, PDF, ZIP, TXT, DOC, DOCX, XLS, and XLSX files are allowed',
           'INVALID_FILE_TYPE'
         )
       );
