@@ -5,11 +5,14 @@ import {
   enrollments,
   getTxDb,
   taskAssignees,
+  taskAttachments,
   taskComments,
   tasks,
   users,
 } from '../../db';
+import { env } from '../../config/env';
 import { AppError } from '../../middleware/errorHandler';
+import { deleteFile, uploadFile } from '../../services/storage';
 import { AuthUser } from '../../types/auth';
 import {
   CreateTaskCommentInput,
@@ -22,9 +25,11 @@ import {
 } from './tasks.schemas';
 import {
   SerializedTaskAssignee,
+  SerializedTaskAttachment,
   SerializedTaskComment,
   SerializedTaskItem,
   serializeTaskAssignee,
+  serializeTaskAttachmentWithUrl,
   serializeTaskComment,
   serializeTaskItem,
 } from './tasks.serializers';
@@ -152,12 +157,73 @@ async function validateAssigneesInCohort(
   }
 }
 
+function extractStorageKey(storedRef: string): string | null {
+  if (!storedRef) return null;
+  if (storedRef.startsWith('/uploads/')) {
+    return storedRef.slice('/uploads/'.length);
+  }
+  if (env.S3_PUBLIC_BASE_URL) {
+    const prefix = `${env.S3_PUBLIC_BASE_URL.replace(/\/$/, '')}/`;
+    if (storedRef.startsWith(prefix)) {
+      return storedRef.slice(prefix.length);
+    }
+  }
+  if (storedRef.startsWith('http://') || storedRef.startsWith('https://')) {
+    return null;
+  }
+  return storedRef;
+}
+
+async function assertStudentTaskAttachmentAccess(
+  actor: AuthUser,
+  taskId: string,
+  cohort: CohortRow
+): Promise<void> {
+  if (actor.role === 'admin') return;
+
+  if (actor.role === 'mentor') {
+    assertMentorCohortAccess(actor, cohort.mentorId);
+    return;
+  }
+
+  const [assignment, enrollment] = await Promise.all([
+    db
+      .select({ taskId: taskAssignees.taskId })
+      .from(taskAssignees)
+      .where(
+        and(
+          eq(taskAssignees.taskId, taskId),
+          eq(taskAssignees.studentId, actor.id)
+        )
+      )
+      .limit(1),
+    db
+      .select({ id: enrollments.id })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.studentId, actor.id),
+          eq(enrollments.cohortId, cohort.id)
+        )
+      )
+      .limit(1),
+  ]);
+
+  if (assignment.length === 0 && enrollment.length === 0) {
+    throw new AppError(
+      403,
+      'Access denied. You can only upload attachments to tasks assigned to you or within your cohort',
+      'FORBIDDEN'
+    );
+  }
+}
+
 async function hydrateTasks(taskRows: TaskRow[]): Promise<SerializedTaskItem[]> {
   if (taskRows.length === 0) return [];
 
   const taskIds = taskRows.map((t) => t.id);
 
-  const [assigneeRows, commentRows] = await Promise.all([
+  const [assigneeRows, commentRows, attachmentRows] = await Promise.all([
     db
       .select({
         taskId: taskAssignees.taskId,
@@ -184,7 +250,16 @@ async function hydrateTasks(taskRows: TaskRow[]): Promise<SerializedTaskItem[]> 
       .innerJoin(users, eq(taskComments.authorId, users.id))
       .where(inArray(taskComments.taskId, taskIds))
       .orderBy(asc(taskComments.createdAt)),
+    db
+      .select()
+      .from(taskAttachments)
+      .where(inArray(taskAttachments.taskId, taskIds))
+      .orderBy(asc(taskAttachments.createdAt)),
   ]);
+
+  const serializedAttachments = await Promise.all(
+    attachmentRows.map((row) => serializeTaskAttachmentWithUrl(row))
+  );
 
   const assigneesByTaskId = new Map<string, SerializedTaskAssignee[]>();
   for (const row of assigneeRows) {
@@ -200,11 +275,19 @@ async function hydrateTasks(taskRows: TaskRow[]): Promise<SerializedTaskItem[]> 
     commentsByTaskId.set(row.comment.taskId, list);
   }
 
+  const attachmentsByTaskId = new Map<string, SerializedTaskAttachment[]>();
+  for (const attachment of serializedAttachments) {
+    const list = attachmentsByTaskId.get(attachment.taskId) ?? [];
+    list.push(attachment);
+    attachmentsByTaskId.set(attachment.taskId, list);
+  }
+
   return taskRows.map((task) =>
     serializeTaskItem({
       task,
       assignees: assigneesByTaskId.get(task.id) ?? [],
       comments: commentsByTaskId.get(task.id) ?? [],
+      attachments: attachmentsByTaskId.get(task.id) ?? [],
     })
   );
 }
@@ -647,6 +730,108 @@ export async function addTaskComment(
   };
 }
 
+export async function uploadTaskAttachment(
+  actor: AuthUser,
+  taskId: string,
+  file?: Express.Multer.File
+): Promise<{ attachment: SerializedTaskAttachment }> {
+  const row = await fetchTaskWithCohort(taskId);
+  if (!row) {
+    throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
+  }
+
+  await assertStudentTaskAttachmentAccess(actor, taskId, row.cohort);
+
+  if (!file) {
+    throw new AppError(400, 'Attachment file is required (field name: file)', 'FILE_REQUIRED');
+  }
+
+  const uploaded = await uploadFile({
+    buffer: file.buffer,
+    originalName: file.originalname,
+    mimeType: file.mimetype,
+    folder: 'task-attachments',
+  });
+
+  try {
+    const [inserted] = await db
+      .insert(taskAttachments)
+      .values({
+        taskId,
+        uploadedBy: actor.id,
+        fileName: uploaded.originalName,
+        fileUrl: uploaded.storedRef,
+        mimeType: uploaded.mimeType,
+        sizeBytes: uploaded.size,
+      })
+      .returning();
+
+    if (!inserted) {
+      throw new AppError(500, 'Failed to save task attachment', 'INTERNAL_SERVER_ERROR');
+    }
+
+    return {
+      attachment: await serializeTaskAttachmentWithUrl(inserted),
+    };
+  } catch (error) {
+    await deleteFile(uploaded.key).catch(() => {});
+    throw error;
+  }
+}
+
+export async function deleteTaskAttachment(
+  actor: AuthUser,
+  taskId: string,
+  attachmentId: string
+): Promise<{ message: string; id: string }> {
+  const row = await fetchTaskWithCohort(taskId);
+  if (!row) {
+    throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
+  }
+
+  const [attachment] = await db
+    .select()
+    .from(taskAttachments)
+    .where(and(eq(taskAttachments.id, attachmentId), eq(taskAttachments.taskId, taskId)))
+    .limit(1);
+
+  if (!attachment) {
+    throw new AppError(404, 'Attachment not found', 'ATTACHMENT_NOT_FOUND');
+  }
+
+  const isUploader = attachment.uploadedBy === actor.id;
+  if (actor.role === 'student' && !isUploader) {
+    throw new AppError(
+      403,
+      'Access denied. You can only delete attachments you uploaded',
+      'FORBIDDEN'
+    );
+  }
+
+  if (actor.role === 'mentor' && !isUploader) {
+    assertMentorCohortAccess(actor, row.cohort.mentorId);
+  }
+
+  const storageKey = extractStorageKey(attachment.fileUrl);
+  if (storageKey) {
+    await deleteFile(storageKey);
+  }
+
+  const [deleted] = await db
+    .delete(taskAttachments)
+    .where(and(eq(taskAttachments.id, attachmentId), eq(taskAttachments.taskId, taskId)))
+    .returning({ id: taskAttachments.id });
+
+  if (!deleted) {
+    throw new AppError(404, 'Attachment not found', 'ATTACHMENT_NOT_FOUND');
+  }
+
+  return {
+    message: 'Attachment deleted successfully',
+    id: deleted.id,
+  };
+}
+
 export async function deleteTask(
   actor: AuthUser,
   taskId: string
@@ -658,6 +843,11 @@ export async function deleteTask(
 
   assertMentorCohortAccess(actor, row.cohort.mentorId);
 
+  const existingAttachments = await db
+    .select({ fileUrl: taskAttachments.fileUrl })
+    .from(taskAttachments)
+    .where(eq(taskAttachments.taskId, taskId));
+
   const [deleted] = await db
     .delete(tasks)
     .where(eq(tasks.id, taskId))
@@ -666,6 +856,13 @@ export async function deleteTask(
   if (!deleted) {
     throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
   }
+
+  await Promise.all(
+    existingAttachments.map((att) => {
+      const storageKey = extractStorageKey(att.fileUrl);
+      return storageKey ? deleteFile(storageKey).catch(() => {}) : Promise.resolve();
+    })
+  );
 
   return {
     message: 'Task deleted successfully',

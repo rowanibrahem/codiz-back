@@ -43,6 +43,23 @@ export interface TaskComment {
   createdAt: string; // ISO-8601
 }
 
+export interface TaskAttachment {
+  id: string;
+  taskId: string;
+  uploadedBy: string;
+  fileName: string;
+  fileUrl: string; // Signed URL (or /uploads/... locally), refreshed on every GET
+  mimeType:
+    | 'image/png'
+    | 'image/jpeg'
+    | 'image/webp'
+    | 'application/pdf'
+    | 'application/zip'
+    | 'text/plain';
+  sizeBytes: number;
+  createdAt: string; // ISO-8601
+}
+
 export interface TaskItem {
   id: string;
   code: string; // Auto-generated: CDZ-101, CDZ-102, ...
@@ -60,6 +77,7 @@ export interface TaskItem {
   assignees: TaskAssignee[];
   commentsCount: number;
   comments: TaskComment[];
+  attachments: TaskAttachment[];
   createdAt: string; // ISO-8601
   updatedAt: string; // ISO-8601
 }
@@ -108,6 +126,8 @@ export interface Announcement {
 | `PATCH /api/v1/tasks/:id/submission` | Any task | Own cohort tasks | Assigned tasks only (`403` otherwise) |
 | `POST /api/v1/tasks/:id/review` | Any task | Own cohort tasks only | `403` |
 | `POST /api/v1/tasks/:id/comments` | Any task | Own cohort tasks only | Own cohort tasks only |
+| `POST /api/v1/tasks/:id/attachments` | Any task | Own cohort tasks only | Assigned tasks or own cohort only |
+| `DELETE /api/v1/tasks/:id/attachments/:attachmentId` | Any attachment | Own cohort tasks or own uploads | Own uploads only (`403` otherwise) |
 | `DELETE /api/v1/tasks/:id` | Any task | Own cohort tasks only | `403` |
 
 ### Announcements RBAC Matrix
@@ -167,6 +187,7 @@ export interface Announcement {
           "createdAt": "2026-12-18T18:10:00.000Z"
         }
       ],
+      "attachments": [],
       "createdAt": "2026-12-18T17:00:00.000Z",
       "updatedAt": "2026-12-18T18:10:00.000Z"
     }
@@ -322,7 +343,45 @@ export interface Announcement {
 }
 ```
 
-### 9. Delete Task
+### 9. Upload Task Attachment
+`POST /api/v1/tasks/:id/attachments`
+
+- Content-Type: `multipart/form-data`
+- Field name: `file`
+- Allowed MIME types: `image/png`, `image/jpeg`, `image/webp`, `application/pdf`, `application/zip`, `text/plain`
+- Max size: **10 MB**
+
+**Response `201 Created`:**
+```json
+{
+  "attachment": {
+    "id": "e3333333-4444-4555-8666-777788889999",
+    "taskId": "b62f7c1e-2f40-4ef3-97c3-43f1c7a4e001",
+    "uploadedBy": "9a8b7c6d-1234-4567-8901-abcdef123456",
+    "fileName": "wireframe.png",
+    "fileUrl": "https://storage.example.com/task-attachments/17976...-wireframe.png?signature=...",
+    "mimeType": "image/png",
+    "sizeBytes": 245760,
+    "createdAt": "2026-12-18T19:15:00.000Z"
+  }
+}
+```
+
+### 10. Delete Task Attachment
+`DELETE /api/v1/tasks/:id/attachments/:attachmentId`
+
+- Deletes the file from object storage (or local uploads directory) and removes the row from `task_attachments`.
+- Allowed for `admin`, cohort `mentor`, or the user who uploaded the attachment.
+
+**Response `200 OK`:**
+```json
+{
+  "message": "Attachment deleted successfully",
+  "id": "e3333333-4444-4555-8666-777788889999"
+}
+```
+
+### 11. Delete Task
 `DELETE /api/v1/tasks/:id`
 
 **Response `200 OK`:**
@@ -397,8 +456,8 @@ export interface Announcement {
 
 | Status | Codes |
 |---|---|
-| `400` | `VALIDATION_ERROR`, `STUDENT_NOT_IN_COHORT` |
+| `400` | `VALIDATION_ERROR`, `STUDENT_NOT_IN_COHORT`, `FILE_REQUIRED`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE` |
 | `401` | `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED` |
 | `403` | `FORBIDDEN` |
-| `404` | `TASK_NOT_FOUND`, `COHORT_NOT_FOUND`, `ANNOUNCEMENT_NOT_FOUND` |
+| `404` | `TASK_NOT_FOUND`, `ATTACHMENT_NOT_FOUND`, `COHORT_NOT_FOUND`, `ANNOUNCEMENT_NOT_FOUND` |
 | `500` | `INTERNAL_SERVER_ERROR` |

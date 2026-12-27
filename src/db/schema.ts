@@ -276,6 +276,25 @@ export const taskComments = pgTable(
   (table) => [index('task_comments_task_id_idx').on(table.taskId)]
 );
 
+export const taskAttachments = pgTable(
+  'task_attachments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    uploadedBy: uuid('uploaded_by')
+      .notNull()
+      .references(() => users.id),
+    fileName: text('file_name').notNull(),
+    fileUrl: text('file_url').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('task_attachments_task_id_idx').on(table.taskId)]
+);
+
 export const announcements = pgTable(
   'announcements',
   {
@@ -308,6 +327,7 @@ export const usersRelations = relations(users, ({ many }) => ({
   createdTasks: many(tasks),
   taskAssignments: many(taskAssignees),
   taskComments: many(taskComments),
+  taskAttachments: many(taskAttachments),
   announcements: many(announcements),
 }));
 
@@ -367,6 +387,7 @@ export const tasksRelations = relations(tasks, ({ one, many }) => ({
   creator: one(users, { fields: [tasks.createdBy], references: [users.id] }),
   assignees: many(taskAssignees),
   comments: many(taskComments),
+  attachments: many(taskAttachments),
 }));
 
 export const taskAssigneesRelations = relations(taskAssignees, ({ one }) => ({
@@ -377,6 +398,11 @@ export const taskAssigneesRelations = relations(taskAssignees, ({ one }) => ({
 export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
   task: one(tasks, { fields: [taskComments.taskId], references: [tasks.id] }),
   author: one(users, { fields: [taskComments.authorId], references: [users.id] }),
+}));
+
+export const taskAttachmentsRelations = relations(taskAttachments, ({ one }) => ({
+  task: one(tasks, { fields: [taskAttachments.taskId], references: [tasks.id] }),
+  uploader: one(users, { fields: [taskAttachments.uploadedBy], references: [users.id] }),
 }));
 
 export const announcementsRelations = relations(announcements, ({ one }) => ({

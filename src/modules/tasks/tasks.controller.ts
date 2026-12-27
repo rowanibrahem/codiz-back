@@ -89,6 +89,34 @@ export async function addComment(req: Request, res: Response, next: NextFunction
   }
 }
 
+export async function uploadAttachment(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
+    res
+      .status(201)
+      .json(await tasksService.uploadTaskAttachment(req.user, String(req.params.id), req.file));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function removeAttachment(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
+    res
+      .status(200)
+      .json(
+        await tasksService.deleteTaskAttachment(
+          req.user,
+          String(req.params.id),
+          String(req.params.attachmentId)
+        )
+      );
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');

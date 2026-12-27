@@ -50,6 +50,13 @@
       "when": 1797631246194,
       "tag": "0006_enrollment_custom_price",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798404462683,
+      "tag": "0007_task_attachments",
+      "breakpoints": true
     }
   ]
 }

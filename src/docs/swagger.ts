@@ -350,6 +350,29 @@ const taskCommentSchema = {
   },
 };
 
+const taskAttachmentSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    taskId: { type: 'string', format: 'uuid' },
+    uploadedBy: { type: 'string', format: 'uuid' },
+    fileName: { type: 'string', example: 'wireframe.png' },
+    fileUrl: {
+      type: 'string',
+      format: 'uri',
+      example: 'https://storage.example.com/task-attachments/wireframe.png?signature=...',
+      description: 'Resolved signed download URL (or local /uploads/ path) refreshed on every request',
+    },
+    mimeType: {
+      type: 'string',
+      enum: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf', 'application/zip', 'text/plain'],
+      example: 'image/png',
+    },
+    sizeBytes: { type: 'integer', example: 245760 },
+    createdAt: { type: 'string', format: 'date-time' },
+  },
+};
+
 const taskItemSchema = {
   type: 'object',
   properties: {
@@ -373,6 +396,7 @@ const taskItemSchema = {
     assignees: { type: 'array', items: { $ref: '#/components/schemas/TaskAssignee' } },
     commentsCount: { type: 'integer', example: 2 },
     comments: { type: 'array', items: { $ref: '#/components/schemas/TaskComment' } },
+    attachments: { type: 'array', items: { $ref: '#/components/schemas/TaskAttachment' } },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' },
   },
@@ -562,6 +586,7 @@ export const swaggerSpec = {
       AttendanceRecord: attendanceRecordSchema,
       TaskAssignee: taskAssigneeSchema,
       TaskComment: taskCommentSchema,
+      TaskAttachment: taskAttachmentSchema,
       TaskItem: taskItemSchema,
       Announcement: announcementSchema,
     },
@@ -2773,6 +2798,84 @@ export const swaggerSpec = {
           401: errorRef('Unauthorized'),
           403: errorRef('Forbidden'),
           404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/attachments': {
+      post: {
+        tags: ['Tasks'],
+        summary: 'Upload a file attachment to a task (admin, mentor, or student assigned/in same cohort)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['file'],
+                properties: {
+                  file: {
+                    type: 'string',
+                    format: 'binary',
+                    description: 'Allowed types: PNG, JPEG, WebP, PDF, ZIP, TXT. Max size: 10 MB.',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Attachment uploaded',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    attachment: { $ref: '#/components/schemas/TaskAttachment' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Missing file, invalid file type, or file exceeds 10 MB'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/attachments/{attachmentId}': {
+      delete: {
+        tags: ['Tasks'],
+        summary: 'Delete a task attachment from storage and DB (admin, cohort mentor, or uploader)',
+        security: secured,
+        parameters: [
+          uuidPathParam('id', 'Task UUID'),
+          uuidPathParam('attachmentId', 'Attachment UUID'),
+        ],
+        responses: {
+          200: {
+            description: 'Attachment deleted',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    message: { type: 'string', example: 'Attachment deleted successfully' },
+                    id: { type: 'string', format: 'uuid' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Invalid UUID'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task or attachment not found'),
           500: errorRef('Internal server error'),
         },
       },

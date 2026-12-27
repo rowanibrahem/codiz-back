@@ -110,6 +110,11 @@ export const createTaskCommentSchema = z.object({
   body: z.string().trim().min(1, 'Comment body is required').max(2000),
 });
 
+export const taskAttachmentParamsSchema = z.object({
+  id: z.string().uuid('Invalid task ID UUID parameter'),
+  attachmentId: z.string().uuid('Invalid attachment ID UUID parameter'),
+});
+
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;

@@ -1,8 +1,10 @@
-import { taskComments, tasks, users } from '../../db/schema';
+import { taskAttachments, taskComments, tasks, users } from '../../db/schema';
+import { resolveFileUrl } from '../../services/storage';
 import { UserRole } from '../../types/auth';
 
 type TaskRow = typeof tasks.$inferSelect;
 type TaskCommentRow = typeof taskComments.$inferSelect;
+type TaskAttachmentRow = typeof taskAttachments.$inferSelect;
 type UserRow = typeof users.$inferSelect;
 
 export type TaskStatus = TaskRow['status'];
@@ -28,6 +30,17 @@ export interface SerializedTaskComment {
   createdAt: string;
 }
 
+export interface SerializedTaskAttachment {
+  id: string;
+  taskId: string;
+  uploadedBy: string;
+  fileName: string;
+  fileUrl: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
 export interface SerializedTaskItem {
   id: string;
   code: string;
@@ -45,6 +58,7 @@ export interface SerializedTaskItem {
   assignees: SerializedTaskAssignee[];
   commentsCount: number;
   comments: SerializedTaskComment[];
+  attachments: SerializedTaskAttachment[];
   createdAt: string;
   updatedAt: string;
 }
@@ -75,10 +89,27 @@ export function serializeTaskComment(input: {
   };
 }
 
+export async function serializeTaskAttachmentWithUrl(
+  attachment: TaskAttachmentRow
+): Promise<SerializedTaskAttachment> {
+  const resolvedUrl = await resolveFileUrl(attachment.fileUrl);
+  return {
+    id: attachment.id,
+    taskId: attachment.taskId,
+    uploadedBy: attachment.uploadedBy,
+    fileName: attachment.fileName,
+    fileUrl: resolvedUrl ?? attachment.fileUrl,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+    createdAt: attachment.createdAt.toISOString(),
+  };
+}
+
 export function serializeTaskItem(input: {
   task: TaskRow;
   assignees: SerializedTaskAssignee[];
   comments: SerializedTaskComment[];
+  attachments: SerializedTaskAttachment[];
 }): SerializedTaskItem {
   return {
     id: input.task.id,
@@ -97,6 +128,7 @@ export function serializeTaskItem(input: {
     assignees: input.assignees,
     commentsCount: input.comments.length,
     comments: input.comments,
+    attachments: input.attachments,
     createdAt: input.task.createdAt.toISOString(),
     updatedAt: input.task.updatedAt.toISOString(),
   };

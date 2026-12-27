@@ -36,6 +36,15 @@ const ALLOWED_RECEIPT_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
+const ALLOWED_TASK_ATTACHMENT_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+  'application/zip',
+  'text/plain',
+]);
+
 export const receiptUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -47,6 +56,26 @@ export const receiptUpload = multer({
         new AppError(
           400,
           'Only JPEG, PNG, WebP images and PDF files are allowed',
+          'INVALID_FILE_TYPE'
+        )
+      );
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+export const taskAttachmentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB
+  },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_TASK_ATTACHMENT_MIME_TYPES.has(file.mimetype)) {
+      cb(
+        new AppError(
+          400,
+          'Only PNG, JPEG, WebP images, PDF, ZIP, and TXT files are allowed',
           'INVALID_FILE_TYPE'
         )
       );

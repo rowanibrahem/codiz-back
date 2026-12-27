@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/auth';
 import { requireRole } from '../../middleware/requireRole';
 import { validate, validateBody } from '../../middleware/validate';
+import { taskAttachmentUpload } from '../../services/storage';
 import { idParamSchema } from '../training/training.helpers';
 import * as controller from './tasks.controller';
 import {
@@ -10,6 +11,7 @@ import {
   listTasksQuerySchema,
   moveTaskSchema,
   reviewTaskSchema,
+  taskAttachmentParamsSchema,
   updateSubmissionSchema,
   updateTaskSchema,
 } from './tasks.schemas';
@@ -78,6 +80,23 @@ tasksRouter.post(
   requireRole('admin', 'mentor', 'student'),
   validate({ params: idParamSchema, body: createTaskCommentSchema }),
   controller.addComment
+);
+
+tasksRouter.post(
+  '/:id/attachments',
+  authenticate,
+  requireRole('admin', 'mentor', 'student'),
+  validate({ params: idParamSchema }),
+  taskAttachmentUpload.single('file'),
+  controller.uploadAttachment
+);
+
+tasksRouter.delete(
+  '/:id/attachments/:attachmentId',
+  authenticate,
+  requireRole('admin', 'mentor', 'student'),
+  validate({ params: taskAttachmentParamsSchema }),
+  controller.removeAttachment
 );
 
 tasksRouter.delete(

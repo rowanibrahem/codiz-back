@@ -43,9 +43,10 @@ export function errorHandler(
 
   if (err instanceof multer.MulterError) {
     const code = err.code === 'LIMIT_FILE_SIZE' ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR';
+    const maxSizeLabel = err.field === 'file' ? '10 MB' : '5 MB';
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'Uploaded file exceeds the maximum allowed size of 5 MB'
+        ? `Uploaded file exceeds the maximum allowed size of ${maxSizeLabel}`
         : err.message;
     res.status(400).json({
       success: false,
