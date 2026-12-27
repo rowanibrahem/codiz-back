@@ -78,6 +78,17 @@ export async function upsertAttendance(req: Request, res: Response, next: NextFu
   }
 }
 
+export async function join(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
+    res
+      .status(200)
+      .json(await sessionsService.joinSession(req.user, String(req.params.id)));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');

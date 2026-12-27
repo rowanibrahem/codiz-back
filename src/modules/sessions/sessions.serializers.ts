@@ -89,6 +89,15 @@ export interface StudentSessionsSummary {
   logged: number;
 }
 
+export type JoinSessionReason = 'NOT_SESSION_DAY' | 'ALREADY_RECORDED' | null;
+
+export interface JoinSessionResponse {
+  joinUrl: string;
+  attendanceMarked: boolean;
+  reason: JoinSessionReason;
+  attendance: SessionRosterAttendance | null;
+}
+
 export function serializeSessionCohort(cohort: CohortRow): SessionCohortSummary {
   return {
     id: cohort.id,

@@ -18,6 +18,7 @@ import {
   UpsertAttendanceInput,
 } from './sessions.schemas';
 import {
+  JoinSessionResponse,
   SerializedAttendanceRecord,
   SerializedSessionListItem,
   SessionCohortSummary,
@@ -478,6 +479,112 @@ export async function upsertSessionAttendance(
     attendance: allAttendance.map(serializeAttendanceRecord),
     presentOrLateCount,
     attendanceCount: allAttendance.length,
+  };
+}
+
+export async function joinSession(
+  actor: AuthUser,
+  sessionId: string
+): Promise<JoinSessionResponse> {
+  const [session] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+
+  if (!session) {
+    throw new AppError(404, 'Session not found', 'SESSION_NOT_FOUND');
+  }
+
+  const [enrollment] = await db
+    .select({ id: enrollments.id, status: enrollments.status })
+    .from(enrollments)
+    .where(
+      and(
+        eq(enrollments.studentId, actor.id),
+        eq(enrollments.cohortId, session.cohortId),
+        ne(enrollments.status, 'dropped')
+      )
+    )
+    .limit(1);
+
+  if (!enrollment) {
+    throw new AppError(
+      403,
+      'Access denied. You are not actively enrolled in this session cohort',
+      'FORBIDDEN'
+    );
+  }
+
+  const joinUrl = session.recordingUrl?.trim();
+  if (!joinUrl) {
+    throw new AppError(
+      400,
+      'Session link is not available yet',
+      'SESSION_LINK_NOT_AVAILABLE'
+    );
+  }
+
+  const today = todayIsoDate();
+  if (session.date !== today) {
+    const [existing] = await db
+      .select()
+      .from(sessionAttendance)
+      .where(
+        and(
+          eq(sessionAttendance.sessionId, sessionId),
+          eq(sessionAttendance.studentId, actor.id)
+        )
+      )
+      .limit(1);
+
+    return {
+      joinUrl,
+      attendanceMarked: false,
+      reason: 'NOT_SESSION_DAY',
+      attendance: serializeRosterAttendance(existing),
+    };
+  }
+
+  const [inserted] = await db
+    .insert(sessionAttendance)
+    .values({
+      sessionId,
+      studentId: actor.id,
+      status: 'present',
+      feedback: null,
+      rating: null,
+    })
+    .onConflictDoNothing({
+      target: [sessionAttendance.sessionId, sessionAttendance.studentId],
+    })
+    .returning();
+
+  if (inserted) {
+    return {
+      joinUrl,
+      attendanceMarked: true,
+      reason: null,
+      attendance: serializeRosterAttendance(inserted),
+    };
+  }
+
+  const [existing] = await db
+    .select()
+    .from(sessionAttendance)
+    .where(
+      and(
+        eq(sessionAttendance.sessionId, sessionId),
+        eq(sessionAttendance.studentId, actor.id)
+      )
+    )
+    .limit(1);
+
+  return {
+    joinUrl,
+    attendanceMarked: false,
+    reason: 'ALREADY_RECORDED',
+    attendance: serializeRosterAttendance(existing),
   };
 }
 

@@ -61,6 +61,14 @@ sessionsRouter.put(
   controller.upsertAttendance
 );
 
+sessionsRouter.post(
+  '/:id/join',
+  authenticate,
+  requireRole('student'),
+  validate({ params: idParamSchema }),
+  controller.join
+);
+
 sessionsRouter.delete(
   '/:id',
   authenticate,

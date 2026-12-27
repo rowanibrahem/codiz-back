@@ -2342,6 +2342,52 @@ export const swaggerSpec = {
         },
       },
     },
+    '/api/v1/sessions/{id}/join': {
+      post: {
+        tags: ['Sessions'],
+        summary: 'Join a session link and automatically mark student attendance as present on session day (student only)',
+        description:
+          'Returns the session join URL (`recordingUrl`). If today (UTC `YYYY-MM-DD`) matches `session.date` and no attendance record exists yet for this student in the session, creates a `present` record without overwriting any existing mentor-recorded status/feedback.',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Session UUID')],
+        responses: {
+          200: {
+            description: 'Join URL returned with attendance marking result',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    joinUrl: { type: 'string', format: 'uri', example: 'https://meet.google.com/abc-defg-hij' },
+                    attendanceMarked: { type: 'boolean', example: true },
+                    reason: {
+                      type: 'string',
+                      enum: ['NOT_SESSION_DAY', 'ALREADY_RECORDED'],
+                      nullable: true,
+                      example: null,
+                    },
+                    attendance: {
+                      type: 'object',
+                      nullable: true,
+                      properties: {
+                        status: { type: 'string', enum: ['present', 'late', 'excused', 'absent'] },
+                        feedback: { type: 'string', nullable: true },
+                        rating: { type: 'integer', minimum: 1, maximum: 5, nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error (invalid UUID) or session link is not available yet (SESSION_LINK_NOT_AVAILABLE)'),
+          401: errorRef('Unauthorized or token expired'),
+          403: errorRef('Forbidden (non-student, not enrolled in cohort, or enrollment is dropped)'),
+          404: errorRef('Session not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
 
     // =========================================================================
     // Tasks
