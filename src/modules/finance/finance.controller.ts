@@ -87,6 +87,22 @@ export async function createPayment(req: Request, res: Response, next: NextFunct
   }
 }
 
+export async function createRefund(req: Request, res: Response, next: NextFunction) {
+  try {
+    res
+      .status(201)
+      .json(
+        await financeService.createRefund(
+          String(req.params.enrollmentId),
+          req.body,
+          req.file
+        )
+      );
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function updatePayment(req: Request, res: Response, next: NextFunction) {
   try {
     res

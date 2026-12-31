@@ -12,6 +12,8 @@ import {
   moveTaskSchema,
   reviewTaskSchema,
   taskAttachmentParamsSchema,
+  taskSubmissionParamsSchema,
+  updateMySubmissionSchema,
   updateSubmissionSchema,
   updateTaskSchema,
 } from './tasks.schemas';
@@ -72,6 +74,22 @@ tasksRouter.post(
   requireRole('admin', 'mentor'),
   validate({ params: idParamSchema, body: reviewTaskSchema }),
   controller.review
+);
+
+tasksRouter.patch(
+  '/:id/my-submission',
+  authenticate,
+  requireRole('student'),
+  validate({ params: idParamSchema, body: updateMySubmissionSchema }),
+  controller.mySubmission
+);
+
+tasksRouter.post(
+  '/:id/submissions/:studentId/review',
+  authenticate,
+  requireRole('admin', 'mentor'),
+  validate({ params: taskSubmissionParamsSchema, body: reviewTaskSchema }),
+  controller.reviewSubmission
 );
 
 tasksRouter.post(

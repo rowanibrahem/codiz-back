@@ -33,6 +33,8 @@ export const enrollmentStatusEnum = pgEnum('enrollment_status', [
   'graduated',
 ]);
 
+export const paymentTypeEnum = pgEnum('payment_type', ['payment', 'refund']);
+
 export const paymentMethodEnum = pgEnum('payment_method', [
   'instapay',
   'vodafone_cash',
@@ -145,6 +147,7 @@ export const payments = pgTable('payments', {
     .notNull()
     .references(() => cohorts.id),
   amount: doublePrecision('amount').notNull(),
+  type: paymentTypeEnum('type').default('payment').notNull(),
   date: date('date').notNull(),
   method: paymentMethodEnum('method').notNull(),
   receiptUrl: text('receipt_url'),
@@ -286,13 +289,44 @@ export const taskAttachments = pgTable(
     uploadedBy: uuid('uploaded_by')
       .notNull()
       .references(() => users.id),
+    studentId: uuid('student_id').references(() => users.id),
     fileName: text('file_name').notNull(),
     fileUrl: text('file_url').notNull(),
     mimeType: text('mime_type').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('task_attachments_task_id_idx').on(table.taskId)]
+  (table) => [
+    index('task_attachments_task_id_idx').on(table.taskId),
+    index('task_attachments_student_id_idx').on(table.studentId),
+  ]
+);
+
+export const taskSubmissions = pgTable(
+  'task_submissions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    taskId: uuid('task_id')
+      .notNull()
+      .references(() => tasks.id, { onDelete: 'cascade' }),
+    studentId: uuid('student_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: taskStatusEnum('status').default('todo').notNull(),
+    submissionUrl: text('submission_url'),
+    needsChanges: boolean('needs_changes').default(false).notNull(),
+    reviewNote: text('review_note'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('task_submissions_task_student_unique').on(table.taskId, table.studentId),
+    index('task_submissions_task_id_idx').on(table.taskId),
+    index('task_submissions_student_id_idx').on(table.studentId),
+  ]
 );
 
 export const announcements = pgTable(
@@ -327,7 +361,10 @@ export const usersRelations = relations(users, ({ many }) => ({
   createdTasks: many(tasks),
   taskAssignments: many(taskAssignees),
   taskComments: many(taskComments),
-  taskAttachments: many(taskAttachments),
+  taskAttachments: many(taskAttachments, { relationName: 'uploadedTaskAttachments' }),
+  studentTaskAttachments: many(taskAttachments, { relationName: 'studentTaskAttachments' }),
+  taskSubmissions: many(taskSubmissions, { relationName: 'studentTaskSubmissions' }),
+  reviewedTaskSubmissions: many(taskSubmissions, { relationName: 'reviewedTaskSubmissions' }),
   announcements: many(announcements),
 }));
 
@@ -388,6 +425,7 @@ export const tasksRelations = relations(tasks, ({ one, many }) => ({
   assignees: many(taskAssignees),
   comments: many(taskComments),
   attachments: many(taskAttachments),
+  submissions: many(taskSubmissions),
 }));
 
 export const taskAssigneesRelations = relations(taskAssignees, ({ one }) => ({
@@ -402,7 +440,30 @@ export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
 
 export const taskAttachmentsRelations = relations(taskAttachments, ({ one }) => ({
   task: one(tasks, { fields: [taskAttachments.taskId], references: [tasks.id] }),
-  uploader: one(users, { fields: [taskAttachments.uploadedBy], references: [users.id] }),
+  uploader: one(users, {
+    fields: [taskAttachments.uploadedBy],
+    references: [users.id],
+    relationName: 'uploadedTaskAttachments',
+  }),
+  student: one(users, {
+    fields: [taskAttachments.studentId],
+    references: [users.id],
+    relationName: 'studentTaskAttachments',
+  }),
+}));
+
+export const taskSubmissionsRelations = relations(taskSubmissions, ({ one }) => ({
+  task: one(tasks, { fields: [taskSubmissions.taskId], references: [tasks.id] }),
+  student: one(users, {
+    fields: [taskSubmissions.studentId],
+    references: [users.id],
+    relationName: 'studentTaskSubmissions',
+  }),
+  reviewer: one(users, {
+    fields: [taskSubmissions.reviewedBy],
+    references: [users.id],
+    relationName: 'reviewedTaskSubmissions',
+  }),
 }));
 
 export const announcementsRelations = relations(announcements, ({ one }) => ({

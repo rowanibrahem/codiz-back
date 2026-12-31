@@ -91,6 +91,30 @@ export const createPaymentSchema = z.object({
   note: optionalNullableText(500),
 });
 
+const optionalBooleanDefaultTrue = z.preprocess((val) => {
+  if (val === undefined || val === null || val === '') return true;
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+  }
+  return val;
+}, z.boolean().default(true));
+
+export const createRefundSchema = z.object({
+  amount: z.coerce
+    .number({ invalid_type_error: 'Amount must be a valid number' })
+    .finite('Amount must be a finite number')
+    .positive('Refund amount must be greater than 0'),
+  date: isoDateSchema,
+  method: paymentMethodSchema,
+  receiptUrl: optionalNullableReceiptUrl,
+  receiptName: optionalNullableText(255),
+  note: optionalNullableText(500),
+  markAsDropped: optionalBooleanDefaultTrue,
+});
+
 export const updatePaymentSchema = z.object({
   amount: z.coerce
     .number({ invalid_type_error: 'Amount must be a valid number' })
@@ -145,6 +169,7 @@ export type ListFinanceEnrollmentsQuery = z.infer<typeof listFinanceEnrollmentsQ
 export type UpdateDiscountInput = z.infer<typeof updateDiscountSchema>;
 export type UpdateDueDateInput = z.infer<typeof updateDueDateSchema>;
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+export type CreateRefundInput = z.infer<typeof createRefundSchema>;
 export type UpdatePaymentInput = z.infer<typeof updatePaymentSchema>;
 export type CreateMentorPayoutInput = z.infer<typeof createMentorPayoutSchema>;
 export type PayMentorPayoutInput = z.infer<typeof payMentorPayoutSchema>;

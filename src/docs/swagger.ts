@@ -79,7 +79,9 @@ const financeSummarySchema = {
     discountAmount: { type: 'integer', example: 500 },
     discountReason: { type: 'string', nullable: true, example: 'Early bird discount' },
     netPrice: { type: 'integer', example: 5500 },
-    totalPaid: { type: 'integer', example: 2500 },
+    grossPaid: { type: 'number', example: 2500 },
+    totalRefunded: { type: 'number', example: 0 },
+    totalPaid: { type: 'number', example: 2500 },
     remaining: { type: 'integer', example: 3000 },
     percentPaid: { type: 'integer', example: 45 },
     paymentStatus: { type: 'string', enum: ['paid', 'partial', 'unpaid'] },
@@ -113,6 +115,7 @@ const paymentSchema = {
     studentId: { type: 'string', format: 'uuid' },
     cohortId: { type: 'string', format: 'uuid' },
     amount: { type: 'number', example: 2500 },
+    type: { type: 'string', enum: ['payment', 'refund'], example: 'payment' },
     date: { type: 'string', format: 'date', example: '2026-01-15' },
     method: { type: 'string', enum: ['instapay', 'vodafone_cash', 'cash', 'bank_transfer'] },
     receiptUrl: { type: 'string', nullable: true },
@@ -128,6 +131,7 @@ const financeKpiSummarySchema = {
   properties: {
     netExpected: { type: 'number', example: 54000 },
     totalCollected: { type: 'number', example: 32500 },
+    totalRefunded: { type: 'number', example: 2000 },
     totalRemaining: { type: 'number', example: 21500 },
     totalDiscounts: { type: 'number', example: 3000 },
     collectionRate: { type: 'integer', example: 60 },
@@ -150,6 +154,8 @@ const financeEnrollmentSchema = {
     discountReason: { type: 'string', nullable: true, example: 'Early bird' },
     nextDueDate: { type: 'string', format: 'date', nullable: true, example: '2026-02-15' },
     netPrice: { type: 'number', example: 5500 },
+    grossPaid: { type: 'number', example: 2500 },
+    totalRefunded: { type: 'number', example: 0 },
     totalPaid: { type: 'number', example: 2500 },
     remaining: { type: 'number', example: 3000 },
     percentPaid: { type: 'integer', example: 45 },
@@ -187,6 +193,8 @@ const studentBillingSchema = {
     discountReason: { type: 'string', nullable: true },
     nextDueDate: { type: 'string', format: 'date', nullable: true },
     netPrice: { type: 'number', example: 5500 },
+    grossPaid: { type: 'number', example: 2500 },
+    totalRefunded: { type: 'number', example: 0 },
     totalPaid: { type: 'number', example: 2500 },
     remaining: { type: 'number', example: 3000 },
     percentPaid: { type: 'integer', example: 45 },
@@ -250,6 +258,8 @@ const financeExpenseSchema = {
 const companyAccountsSummarySchema = {
   type: 'object',
   properties: {
+    grossCollected: { type: 'number', example: 25500 },
+    totalRefunded: { type: 'number', example: 2000 },
     collected: { type: 'number', example: 23500 },
     mentorShare: { type: 'number', example: 11750 },
     expenses: { type: 'number', example: 2500 },
@@ -356,6 +366,12 @@ const taskAttachmentSchema = {
     id: { type: 'string', format: 'uuid' },
     taskId: { type: 'string', format: 'uuid' },
     uploadedBy: { type: 'string', format: 'uuid' },
+    studentId: {
+      type: 'string',
+      format: 'uuid',
+      nullable: true,
+      description: 'null for general mentor/admin task attachments; student UUID for student submission files',
+    },
     fileName: { type: 'string', example: 'wireframe.png' },
     fileUrl: {
       type: 'string',
@@ -384,6 +400,40 @@ const taskAttachmentSchema = {
   },
 };
 
+const taskSubmissionSummarySchema = {
+  type: 'object',
+  properties: {
+    total: { type: 'integer', example: 12 },
+    submitted: { type: 'integer', example: 8 },
+    inReview: { type: 'integer', example: 3 },
+    done: { type: 'integer', example: 5 },
+  },
+};
+
+const taskSubmissionSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    taskId: { type: 'string', format: 'uuid' },
+    studentId: { type: 'string', format: 'uuid' },
+    student: { $ref: '#/components/schemas/TaskAssignee' },
+    status: {
+      type: 'string',
+      enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
+      example: 'in_review',
+    },
+    submissionUrl: { type: 'string', format: 'uri', nullable: true },
+    needsChanges: { type: 'boolean', example: false },
+    reviewNote: { type: 'string', nullable: true },
+    reviewedBy: { type: 'string', format: 'uuid', nullable: true },
+    submittedAt: { type: 'string', format: 'date-time', nullable: true },
+    reviewedAt: { type: 'string', format: 'date-time', nullable: true },
+    attachments: { type: 'array', items: { $ref: '#/components/schemas/TaskAttachment' } },
+    createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+  },
+};
+
 const taskItemSchema = {
   type: 'object',
   properties: {
@@ -408,6 +458,12 @@ const taskItemSchema = {
     commentsCount: { type: 'integer', example: 2 },
     comments: { type: 'array', items: { $ref: '#/components/schemas/TaskComment' } },
     attachments: { type: 'array', items: { $ref: '#/components/schemas/TaskAttachment' } },
+    submissionSummary: { $ref: '#/components/schemas/TaskSubmissionSummary' },
+    mySubmission: {
+      allOf: [{ $ref: '#/components/schemas/TaskSubmission' }],
+      nullable: true,
+    },
+    submissions: { type: 'array', items: { $ref: '#/components/schemas/TaskSubmission' } },
     createdAt: { type: 'string', format: 'date-time' },
     updatedAt: { type: 'string', format: 'date-time' },
   },
@@ -598,6 +654,8 @@ export const swaggerSpec = {
       TaskAssignee: taskAssigneeSchema,
       TaskComment: taskCommentSchema,
       TaskAttachment: taskAttachmentSchema,
+      TaskSubmissionSummary: taskSubmissionSummarySchema,
+      TaskSubmission: taskSubmissionSchema,
       TaskItem: taskItemSchema,
       Announcement: announcementSchema,
     },
@@ -1675,6 +1733,72 @@ export const swaggerSpec = {
         },
       },
     },
+    '/api/v1/finance/enrollments/{enrollmentId}/refunds': {
+      post: {
+        tags: ['Finance'],
+        summary: 'Record a full or partial student refund with optional receipt upload (admin only)',
+        description:
+          'Creates a payment ledger row with type="refund". Rejects with 400 REFUND_EXCEEDS_PAID if amount exceeds current net paid balance (grossPaid - totalRefunded). Optionally marks the enrollment as dropped in the same transaction.',
+        security: secured,
+        parameters: [uuidPathParam('enrollmentId', 'Enrollment UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['amount', 'date', 'method'],
+                properties: {
+                  amount: { type: 'number', example: 1500 },
+                  date: { type: 'string', format: 'date', example: '2026-12-31' },
+                  method: { type: 'string', enum: ['instapay', 'vodafone_cash', 'cash', 'bank_transfer'] },
+                  note: { type: 'string', nullable: true, example: 'Student withdrew after week 2' },
+                  markAsDropped: { type: 'boolean', default: true },
+                  receipt: { type: 'string', format: 'binary', description: 'PNG, JPEG, WebP, or PDF (max 5 MB)' },
+                },
+              },
+            },
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['amount', 'date', 'method'],
+                properties: {
+                  amount: { type: 'number', example: 1500 },
+                  date: { type: 'string', format: 'date', example: '2026-12-31' },
+                  method: { type: 'string', enum: ['instapay', 'vodafone_cash', 'cash', 'bank_transfer'] },
+                  receiptUrl: { type: 'string', nullable: true },
+                  receiptName: { type: 'string', nullable: true },
+                  note: { type: 'string', nullable: true, example: 'Student withdrew after week 2' },
+                  markAsDropped: { type: 'boolean', default: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Refund recorded',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    refund: { $ref: '#/components/schemas/Payment' },
+                    financeSummary: { $ref: '#/components/schemas/FinanceSummary' },
+                    status: { type: 'string', enum: ['active', 'frozen', 'dropped', 'graduated'] },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error / REFUND_EXCEEDS_PAID / invalid file type / file too large'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden (admin only)'),
+          404: errorRef('Enrollment not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
     '/api/v1/finance/enrollments/{enrollmentId}/payments/{paymentId}': {
       patch: {
         tags: ['Finance'],
@@ -1738,7 +1862,7 @@ export const swaggerSpec = {
       },
       delete: {
         tags: ['Finance'],
-        summary: 'Delete a student payment (admin only)',
+        summary: 'Delete a student payment or refund (admin only)',
         security: secured,
         parameters: [
           uuidPathParam('enrollmentId', 'Enrollment UUID'),
@@ -1746,7 +1870,7 @@ export const swaggerSpec = {
         ],
         responses: {
           200: {
-            description: 'Payment deleted',
+            description: 'Payment or refund deleted',
             content: {
               'application/json': {
                 schema: {
@@ -2809,6 +2933,106 @@ export const swaggerSpec = {
           401: errorRef('Unauthorized'),
           403: errorRef('Forbidden'),
           404: errorRef('Task not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/my-submission': {
+      patch: {
+        tags: ['Tasks'],
+        summary: 'Update authenticated student personal submission (student assigned to task only)',
+        security: secured,
+        parameters: [uuidPathParam('id', 'Task UUID')],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  status: {
+                    type: 'string',
+                    enum: ['backlog', 'todo', 'in_progress', 'in_review'],
+                    description: 'Students cannot set status to done (returns 403 FORBIDDEN)',
+                  },
+                  submissionUrl: {
+                    type: 'string',
+                    format: 'uri',
+                    nullable: true,
+                    example: 'https://github.com/codiz/my-pr',
+                  },
+                  submitForReview: { type: 'boolean', example: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Student submission updated',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    submission: { $ref: '#/components/schemas/TaskSubmission' },
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden (not assigned, not student, or attempted status=done)'),
+          404: errorRef('Task or submission not found'),
+          500: errorRef('Internal server error'),
+        },
+      },
+    },
+    '/api/v1/tasks/{id}/submissions/{studentId}/review': {
+      post: {
+        tags: ['Tasks'],
+        summary: 'Review an individual student submission (admin or assigned cohort mentor)',
+        security: secured,
+        parameters: [
+          uuidPathParam('id', 'Task UUID'),
+          uuidPathParam('studentId', 'Student UUID'),
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['decision'],
+                properties: {
+                  decision: { type: 'string', enum: ['approved', 'changes_requested'] },
+                  note: { type: 'string', example: 'Great work! Clean implementation.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Student submission reviewed',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    submission: { $ref: '#/components/schemas/TaskSubmission' },
+                    task: { $ref: '#/components/schemas/TaskItem' },
+                  },
+                },
+              },
+            },
+          },
+          400: errorRef('Validation error'),
+          401: errorRef('Unauthorized'),
+          403: errorRef('Forbidden'),
+          404: errorRef('Task or student submission not found'),
           500: errorRef('Internal server error'),
         },
       },

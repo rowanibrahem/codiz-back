@@ -9,6 +9,7 @@ import {
   createExpenseSchema,
   createMentorPayoutSchema,
   createPaymentSchema,
+  createRefundSchema,
   enrollmentPaymentParamsSchema,
   listFinanceEnrollmentsQuerySchema,
   payMentorPayoutSchema,
@@ -64,6 +65,15 @@ financeRouter.post(
   receiptUpload.single('receipt'),
   validate({ params: enrollmentIdParamSchema, body: createPaymentSchema }),
   controller.createPayment
+);
+
+financeRouter.post(
+  '/enrollments/:enrollmentId/refunds',
+  authenticate,
+  requireRole('admin'),
+  receiptUpload.single('receipt'),
+  validate({ params: enrollmentIdParamSchema, body: createRefundSchema }),
+  controller.createRefund
 );
 
 financeRouter.patch(

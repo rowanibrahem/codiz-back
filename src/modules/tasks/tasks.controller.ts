@@ -78,6 +78,35 @@ export async function review(req: Request, res: Response, next: NextFunction) {
   }
 }
 
+export async function mySubmission(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
+    res
+      .status(200)
+      .json(await tasksService.updateMySubmission(req.user, String(req.params.id), req.body));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reviewSubmission(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
+    res
+      .status(200)
+      .json(
+        await tasksService.reviewStudentSubmission(
+          req.user,
+          String(req.params.id),
+          String(req.params.studentId),
+          req.body
+        )
+      );
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function addComment(req: Request, res: Response, next: NextFunction) {
   try {
     if (!req.user) throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');

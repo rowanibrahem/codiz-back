@@ -1,10 +1,11 @@
-import { taskAttachments, taskComments, tasks, users } from '../../db/schema';
+import { taskAttachments, taskComments, taskSubmissions, tasks, users } from '../../db/schema';
 import { resolveFileUrl } from '../../services/storage';
 import { UserRole } from '../../types/auth';
 
 type TaskRow = typeof tasks.$inferSelect;
 type TaskCommentRow = typeof taskComments.$inferSelect;
 type TaskAttachmentRow = typeof taskAttachments.$inferSelect;
+type TaskSubmissionRow = typeof taskSubmissions.$inferSelect;
 type UserRow = typeof users.$inferSelect;
 
 export type TaskStatus = TaskRow['status'];
@@ -34,11 +35,36 @@ export interface SerializedTaskAttachment {
   id: string;
   taskId: string;
   uploadedBy: string;
+  studentId: string | null;
   fileName: string;
   fileUrl: string;
   mimeType: string;
   sizeBytes: number;
   createdAt: string;
+}
+
+export interface SerializedTaskSubmission {
+  id: string;
+  taskId: string;
+  studentId: string;
+  student: SerializedTaskAssignee;
+  status: TaskStatus;
+  submissionUrl: string | null;
+  needsChanges: boolean;
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  attachments: SerializedTaskAttachment[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SerializedSubmissionSummary {
+  total: number;
+  submitted: number;
+  inReview: number;
+  done: number;
 }
 
 export interface SerializedTaskItem {
@@ -59,6 +85,9 @@ export interface SerializedTaskItem {
   commentsCount: number;
   comments: SerializedTaskComment[];
   attachments: SerializedTaskAttachment[];
+  submissionSummary: SerializedSubmissionSummary;
+  mySubmission: SerializedTaskSubmission | null;
+  submissions: SerializedTaskSubmission[];
   createdAt: string;
   updatedAt: string;
 }
@@ -97,6 +126,7 @@ export async function serializeTaskAttachmentWithUrl(
     id: attachment.id,
     taskId: attachment.taskId,
     uploadedBy: attachment.uploadedBy,
+    studentId: attachment.studentId ?? null,
     fileName: attachment.fileName,
     fileUrl: resolvedUrl ?? attachment.fileUrl,
     mimeType: attachment.mimeType,
@@ -105,11 +135,37 @@ export async function serializeTaskAttachmentWithUrl(
   };
 }
 
+export function serializeTaskSubmission(input: {
+  submission: TaskSubmissionRow;
+  student: Pick<UserRow, 'id' | 'name' | 'nameAr' | 'avatarInitials'>;
+  attachments: SerializedTaskAttachment[];
+}): SerializedTaskSubmission {
+  return {
+    id: input.submission.id,
+    taskId: input.submission.taskId,
+    studentId: input.submission.studentId,
+    student: serializeTaskAssignee(input.student),
+    status: input.submission.status,
+    submissionUrl: input.submission.submissionUrl ?? null,
+    needsChanges: input.submission.needsChanges,
+    reviewNote: input.submission.reviewNote ?? null,
+    reviewedBy: input.submission.reviewedBy ?? null,
+    submittedAt: input.submission.submittedAt ? input.submission.submittedAt.toISOString() : null,
+    reviewedAt: input.submission.reviewedAt ? input.submission.reviewedAt.toISOString() : null,
+    attachments: input.attachments,
+    createdAt: input.submission.createdAt.toISOString(),
+    updatedAt: input.submission.updatedAt.toISOString(),
+  };
+}
+
 export function serializeTaskItem(input: {
   task: TaskRow;
   assignees: SerializedTaskAssignee[];
   comments: SerializedTaskComment[];
   attachments: SerializedTaskAttachment[];
+  submissionSummary: SerializedSubmissionSummary;
+  mySubmission: SerializedTaskSubmission | null;
+  submissions: SerializedTaskSubmission[];
 }): SerializedTaskItem {
   return {
     id: input.task.id,
@@ -129,6 +185,9 @@ export function serializeTaskItem(input: {
     commentsCount: input.comments.length,
     comments: input.comments,
     attachments: input.attachments,
+    submissionSummary: input.submissionSummary,
+    mySubmission: input.mySubmission,
+    submissions: input.submissions,
     createdAt: input.task.createdAt.toISOString(),
     updatedAt: input.task.updatedAt.toISOString(),
   };

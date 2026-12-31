@@ -38,6 +38,7 @@ export function roundMoney(value: number): number {
 export interface FinanceKpiSummary {
   netExpected: number;
   totalCollected: number;
+  totalRefunded: number;
   totalRemaining: number;
   totalDiscounts: number;
   collectionRate: number;
@@ -57,6 +58,8 @@ export interface SerializedFinanceEnrollment {
   discountReason: string | null;
   nextDueDate: string | null;
   netPrice: number;
+  grossPaid: number;
+  totalRefunded: number;
   totalPaid: number;
   remaining: number;
   percentPaid: number;
@@ -83,6 +86,8 @@ export interface SerializedStudentBilling {
   discountReason: string | null;
   nextDueDate: string | null;
   netPrice: number;
+  grossPaid: number;
+  totalRefunded: number;
   totalPaid: number;
   remaining: number;
   percentPaid: number;
@@ -131,11 +136,32 @@ export interface SerializedFinanceExpense {
 }
 
 export interface CompanyAccountsSummary {
+  grossCollected: number;
+  totalRefunded: number;
   collected: number;
   mentorShare: number;
   expenses: number;
   cashAfterExpenses: number;
   netProfit: number;
+}
+
+export function sumPaymentsBreakdown(rows: Array<{ type: PaymentRow['type']; amount: number }>): {
+  grossPaid: number;
+  totalRefunded: number;
+} {
+  let grossPaid = 0;
+  let totalRefunded = 0;
+  for (const p of rows) {
+    if (p.type === 'refund') {
+      totalRefunded += p.amount;
+    } else {
+      grossPaid += p.amount;
+    }
+  }
+  return {
+    grossPaid: roundMoney(grossPaid),
+    totalRefunded: roundMoney(totalRefunded),
+  };
 }
 
 export function serializeFinanceEnrollment(input: {
@@ -144,7 +170,8 @@ export function serializeFinanceEnrollment(input: {
   cohort: CohortRow;
   track: TrackRow;
   mentor: UserRow;
-  totalPaid: number;
+  grossPaid: number;
+  totalRefunded: number;
   paymentsCount: number;
   today?: string;
 }): SerializedFinanceEnrollment {
@@ -154,7 +181,8 @@ export function serializeFinanceEnrollment(input: {
     discountReason: input.enrollment.discountReason,
     status: input.enrollment.status,
     nextDueDate: input.enrollment.nextDueDate,
-    totalPaid: roundMoney(input.totalPaid),
+    grossPaid: roundMoney(input.grossPaid),
+    totalRefunded: roundMoney(input.totalRefunded),
     today: input.today,
   });
 
@@ -171,6 +199,8 @@ export function serializeFinanceEnrollment(input: {
     discountReason: summary.discountReason,
     nextDueDate: input.enrollment.nextDueDate ?? null,
     netPrice: roundMoney(summary.netPrice),
+    grossPaid: roundMoney(summary.grossPaid),
+    totalRefunded: roundMoney(summary.totalRefunded),
     totalPaid: roundMoney(summary.totalPaid),
     remaining: roundMoney(summary.remaining),
     percentPaid: summary.percentPaid,
@@ -191,14 +221,15 @@ export function serializeFinanceEnrollmentDetail(input: {
   payments: PaymentRow[];
   today?: string;
 }): SerializedFinanceEnrollmentDetail {
-  const totalPaid = roundMoney(input.payments.reduce((sum, p) => sum + p.amount, 0));
+  const { grossPaid, totalRefunded } = sumPaymentsBreakdown(input.payments);
   const base = serializeFinanceEnrollment({
     enrollment: input.enrollment,
     student: input.student,
     cohort: input.cohort,
     track: input.track,
     mentor: input.mentor,
-    totalPaid,
+    grossPaid,
+    totalRefunded,
     paymentsCount: input.payments.length,
     today: input.today,
   });
@@ -217,14 +248,15 @@ export function serializeStudentBilling(input: {
   payments: PaymentRow[];
   today?: string;
 }): SerializedStudentBilling {
-  const totalPaid = roundMoney(input.payments.reduce((sum, p) => sum + p.amount, 0));
+  const { grossPaid, totalRefunded } = sumPaymentsBreakdown(input.payments);
   const summary = calculateFinanceSummary({
     basePrice: input.enrollment.basePrice,
     discountAmount: input.enrollment.discountAmount,
     discountReason: input.enrollment.discountReason,
     status: input.enrollment.status,
     nextDueDate: input.enrollment.nextDueDate,
-    totalPaid,
+    grossPaid,
+    totalRefunded,
     today: input.today,
   });
 
@@ -240,6 +272,8 @@ export function serializeStudentBilling(input: {
     discountReason: summary.discountReason,
     nextDueDate: input.enrollment.nextDueDate ?? null,
     netPrice: roundMoney(summary.netPrice),
+    grossPaid: roundMoney(summary.grossPaid),
+    totalRefunded: roundMoney(summary.totalRefunded),
     totalPaid: roundMoney(summary.totalPaid),
     remaining: roundMoney(summary.remaining),
     percentPaid: summary.percentPaid,

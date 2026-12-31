@@ -52,7 +52,8 @@ async function hydrateCohortsWithStats(
     db
       .select({
         cohortId: payments.cohortId,
-        totalCollected: sql<number>`coalesce(sum(${payments.amount}), 0)::double precision`,
+        grossCollected: sql<number>`coalesce(sum(case when ${payments.type} = 'payment' then ${payments.amount} else 0 end), 0)::double precision`,
+        totalRefunded: sql<number>`coalesce(sum(case when ${payments.type} = 'refund' then ${payments.amount} else 0 end), 0)::double precision`,
       })
       .from(payments)
       .where(inArray(payments.cohortId, cohortIds))
@@ -80,7 +81,9 @@ async function hydrateCohortsWithStats(
   for (const p of paymentSums) {
     const stat = statsMap.get(p.cohortId);
     if (!stat) continue;
-    stat.totalCollected = Number(p.totalCollected) || 0;
+    const grossCollected = Number(p.grossCollected) || 0;
+    const totalRefunded = Number(p.totalRefunded) || 0;
+    stat.totalCollected = Math.max(0, Math.round((grossCollected - totalRefunded + Number.EPSILON) * 100) / 100);
   }
 
   return rows.map((row) => {

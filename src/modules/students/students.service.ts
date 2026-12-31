@@ -41,21 +41,27 @@ import {
 const studentUsers = alias(users, 'student_user');
 const mentorUsers = alias(users, 'mentor_user');
 
-async function getTotalPaidMap(enrollmentIds: string[]): Promise<Map<string, number>> {
-  const map = new Map<string, number>();
+async function getPaidBreakdownMap(
+  enrollmentIds: string[]
+): Promise<Map<string, { grossPaid: number; totalRefunded: number }>> {
+  const map = new Map<string, { grossPaid: number; totalRefunded: number }>();
   if (enrollmentIds.length === 0) return map;
 
   const rows = await db
     .select({
       enrollmentId: payments.enrollmentId,
-      totalPaid: sql<number>`coalesce(sum(${payments.amount}), 0)::double precision`,
+      grossPaid: sql<number>`coalesce(sum(case when ${payments.type} = 'payment' then ${payments.amount} else 0 end), 0)::double precision`,
+      totalRefunded: sql<number>`coalesce(sum(case when ${payments.type} = 'refund' then ${payments.amount} else 0 end), 0)::double precision`,
     })
     .from(payments)
     .where(inArray(payments.enrollmentId, enrollmentIds))
     .groupBy(payments.enrollmentId);
 
   for (const row of rows) {
-    map.set(row.enrollmentId, Number(row.totalPaid) || 0);
+    map.set(row.enrollmentId, {
+      grossPaid: Number(row.grossPaid) || 0,
+      totalRefunded: Number(row.totalRefunded) || 0,
+    });
   }
   return map;
 }
@@ -129,21 +135,23 @@ export async function listStudents(
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(enrollments.createdAt));
 
-  const totalPaidMap = await getTotalPaidMap(rows.map((r) => r.enrollment.id));
+  const paidMap = await getPaidBreakdownMap(rows.map((r) => r.enrollment.id));
   const today = todayIsoDate();
 
   return {
-    students: rows.map((row) =>
-      serializeStudentListItem({
+    students: rows.map((row) => {
+      const paid = paidMap.get(row.enrollment.id) ?? { grossPaid: 0, totalRefunded: 0 };
+      return serializeStudentListItem({
         enrollment: row.enrollment,
         student: row.student,
         cohort: row.cohort,
         track: row.track,
         mentor: row.mentor,
-        totalPaid: totalPaidMap.get(row.enrollment.id) ?? 0,
+        grossPaid: paid.grossPaid,
+        totalRefunded: paid.totalRefunded,
         today,
-      })
-    ),
+      });
+    }),
   };
 }
 
@@ -250,6 +258,7 @@ export async function createStudent(
           studentId: student.id,
           cohortId: cohortRow.cohort.id,
           amount: input.initialPaymentAmount,
+          type: 'payment',
           date: today,
           method: input.initialPaymentMethod ?? 'cash',
           receiptUrl: input.initialPaymentReceiptUrl ?? null,
@@ -265,7 +274,8 @@ export async function createStudent(
         cohort: cohortRow.cohort,
         track: cohortRow.track,
         mentor,
-        totalPaid: initialPaid,
+        grossPaid: initialPaid,
+        totalRefunded: 0,
       };
     });
 
@@ -370,7 +380,12 @@ export async function getStudentProfile(actor: AuthUser, enrollmentId: string) {
   const attendanceRate =
     recordedCount > 0 ? Math.round(((present + late) / recordedCount) * 100) : 0;
 
-  const totalPaid = paymentRows.reduce((sum, p) => sum + p.amount, 0);
+  let grossPaid = 0;
+  let totalRefunded = 0;
+  for (const p of paymentRows) {
+    if (p.type === 'refund') totalRefunded += p.amount;
+    else grossPaid += p.amount;
+  }
 
   return {
     student: serializeUser(row.student),
@@ -384,7 +399,8 @@ export async function getStudentProfile(actor: AuthUser, enrollmentId: string) {
       discountReason: row.enrollment.discountReason,
       status: row.enrollment.status,
       nextDueDate: row.enrollment.nextDueDate,
-      totalPaid,
+      grossPaid,
+      totalRefunded,
     }),
     payments: await serializePaymentsWithUrls(paymentRows),
     attendanceSummary: {
@@ -504,7 +520,8 @@ export async function updateStudent(
     throw new AppError(404, 'Enrollment not found', 'ENROLLMENT_NOT_FOUND');
   }
 
-  const totalPaidMap = await getTotalPaidMap([enrollmentId]);
+  const paidMap = await getPaidBreakdownMap([enrollmentId]);
+  const paid = paidMap.get(enrollmentId) ?? { grossPaid: 0, totalRefunded: 0 };
 
   return serializeStudentListItem({
     enrollment: updated.enrollment,
@@ -512,7 +529,8 @@ export async function updateStudent(
     cohort: updated.cohort,
     track: updated.track,
     mentor: updated.mentor,
-    totalPaid: totalPaidMap.get(enrollmentId) ?? 0,
+    grossPaid: paid.grossPaid,
+    totalRefunded: paid.totalRefunded,
   });
 }
 

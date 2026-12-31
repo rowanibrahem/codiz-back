@@ -7,6 +7,7 @@ import {
   taskAssignees,
   taskAttachments,
   taskComments,
+  taskSubmissions,
   tasks,
   users,
 } from '../../db';
@@ -20,18 +21,22 @@ import {
   ListTasksQuery,
   MoveTaskInput,
   ReviewTaskInput,
+  UpdateMySubmissionInput,
   UpdateSubmissionInput,
   UpdateTaskInput,
 } from './tasks.schemas';
 import {
+  SerializedSubmissionSummary,
   SerializedTaskAssignee,
   SerializedTaskAttachment,
   SerializedTaskComment,
   SerializedTaskItem,
+  SerializedTaskSubmission,
   serializeTaskAssignee,
   serializeTaskAttachmentWithUrl,
   serializeTaskComment,
   serializeTaskItem,
+  serializeTaskSubmission,
 } from './tasks.serializers';
 
 type TaskRow = typeof tasks.$inferSelect;
@@ -218,12 +223,15 @@ async function assertStudentTaskAttachmentAccess(
   }
 }
 
-async function hydrateTasks(taskRows: TaskRow[]): Promise<SerializedTaskItem[]> {
+async function hydrateTasks(
+  taskRows: TaskRow[],
+  actor: AuthUser
+): Promise<SerializedTaskItem[]> {
   if (taskRows.length === 0) return [];
 
   const taskIds = taskRows.map((t) => t.id);
 
-  const [assigneeRows, commentRows, attachmentRows] = await Promise.all([
+  const [assigneeRows, commentRows, attachmentRows, submissionRows] = await Promise.all([
     db
       .select({
         taskId: taskAssignees.taskId,
@@ -255,6 +263,20 @@ async function hydrateTasks(taskRows: TaskRow[]): Promise<SerializedTaskItem[]> 
       .from(taskAttachments)
       .where(inArray(taskAttachments.taskId, taskIds))
       .orderBy(asc(taskAttachments.createdAt)),
+    db
+      .select({
+        submission: taskSubmissions,
+        student: {
+          id: users.id,
+          name: users.name,
+          nameAr: users.nameAr,
+          avatarInitials: users.avatarInitials,
+        },
+      })
+      .from(taskSubmissions)
+      .innerJoin(users, eq(taskSubmissions.studentId, users.id))
+      .where(inArray(taskSubmissions.taskId, taskIds))
+      .orderBy(asc(users.name)),
   ]);
 
   const serializedAttachments = await Promise.all(
@@ -276,24 +298,80 @@ async function hydrateTasks(taskRows: TaskRow[]): Promise<SerializedTaskItem[]> 
   }
 
   const attachmentsByTaskId = new Map<string, SerializedTaskAttachment[]>();
+  const attachmentsByTaskAndStudent = new Map<string, SerializedTaskAttachment[]>();
   for (const attachment of serializedAttachments) {
     const list = attachmentsByTaskId.get(attachment.taskId) ?? [];
     list.push(attachment);
     attachmentsByTaskId.set(attachment.taskId, list);
+
+    if (attachment.studentId) {
+      const key = `${attachment.taskId}:${attachment.studentId}`;
+      const studentList = attachmentsByTaskAndStudent.get(key) ?? [];
+      studentList.push(attachment);
+      attachmentsByTaskAndStudent.set(key, studentList);
+    }
   }
 
-  return taskRows.map((task) =>
-    serializeTaskItem({
+  const submissionsByTaskId = new Map<string, SerializedTaskSubmission[]>();
+  for (const row of submissionRows) {
+    const key = `${row.submission.taskId}:${row.submission.studentId}`;
+    const serialized = serializeTaskSubmission({
+      submission: row.submission,
+      student: row.student,
+      attachments: attachmentsByTaskAndStudent.get(key) ?? [],
+    });
+    const list = submissionsByTaskId.get(row.submission.taskId) ?? [];
+    list.push(serialized);
+    submissionsByTaskId.set(row.submission.taskId, list);
+  }
+
+  return taskRows.map((task) => {
+    const allAttachments = attachmentsByTaskId.get(task.id) ?? [];
+    const allSubmissions = submissionsByTaskId.get(task.id) ?? [];
+
+    const submissionSummary: SerializedSubmissionSummary = {
+      total: allSubmissions.length,
+      submitted: allSubmissions.filter(
+        (s) =>
+          s.submittedAt !== null ||
+          s.submissionUrl !== null ||
+          s.status === 'in_review' ||
+          s.status === 'done'
+      ).length,
+      inReview: allSubmissions.filter((s) => s.status === 'in_review').length,
+      done: allSubmissions.filter((s) => s.status === 'done').length,
+    };
+
+    const isStudent = actor.role === 'student';
+    const visibleAttachments = isStudent
+      ? allAttachments.filter((att) => att.studentId === null || att.studentId === actor.id)
+      : allAttachments;
+    const mySubmission = isStudent
+      ? allSubmissions.find((s) => s.studentId === actor.id) ?? null
+      : null;
+    const visibleSubmissions = isStudent
+      ? mySubmission
+        ? [mySubmission]
+        : []
+      : allSubmissions;
+
+    return serializeTaskItem({
       task,
       assignees: assigneesByTaskId.get(task.id) ?? [],
       comments: commentsByTaskId.get(task.id) ?? [],
-      attachments: attachmentsByTaskId.get(task.id) ?? [],
-    })
-  );
+      attachments: visibleAttachments,
+      submissionSummary,
+      mySubmission,
+      submissions: visibleSubmissions,
+    });
+  });
 }
 
-async function hydrateSingleTask(taskRow: TaskRow): Promise<SerializedTaskItem> {
-  const [hydrated] = await hydrateTasks([taskRow]);
+async function hydrateSingleTask(
+  taskRow: TaskRow,
+  actor: AuthUser
+): Promise<SerializedTaskItem> {
+  const [hydrated] = await hydrateTasks([taskRow], actor);
   if (!hydrated) {
     throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
   }
@@ -347,7 +425,7 @@ export async function listTasks(
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(tasks.createdAt));
 
-  const hydrated = await hydrateTasks(rows.map((r) => r.task));
+  const hydrated = await hydrateTasks(rows.map((r) => r.task), actor);
   return { tasks: hydrated };
 }
 
@@ -362,7 +440,7 @@ export async function getTaskDetail(
 
   await assertCohortScopeAccess(actor, row.cohort);
 
-  const task = await hydrateSingleTask(row.task);
+  const task = await hydrateSingleTask(row.task, actor);
   return { task };
 }
 
@@ -421,12 +499,25 @@ export async function createTask(
           studentId,
         }))
       );
+
+      await tx
+        .insert(taskSubmissions)
+        .values(
+          input.assigneeIds.map((studentId) => ({
+            taskId: inserted.id,
+            studentId,
+            status: inserted.status,
+          }))
+        )
+        .onConflictDoNothing({
+          target: [taskSubmissions.taskId, taskSubmissions.studentId],
+        });
     }
 
     return inserted;
   });
 
-  const task = await hydrateSingleTask(created);
+  const task = await hydrateSingleTask(created, actor);
   return { task };
 }
 
@@ -477,6 +568,19 @@ export async function updateTask(
                 studentId,
               }))
             );
+
+            await tx
+              .insert(taskSubmissions)
+              .values(
+                input.assigneeIds.map((studentId) => ({
+                  taskId,
+                  studentId,
+                  status: updatedTask.status,
+                }))
+              )
+              .onConflictDoNothing({
+                target: [taskSubmissions.taskId, taskSubmissions.studentId],
+              });
           }
 
           return updatedTask;
@@ -493,7 +597,7 @@ export async function updateTask(
     throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
   }
 
-  const task = await hydrateSingleTask(updated);
+  const task = await hydrateSingleTask(updated, actor);
   return { task };
 }
 
@@ -540,7 +644,7 @@ export async function moveTask(
     throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
   }
 
-  const task = await hydrateSingleTask(updated);
+  const task = await hydrateSingleTask(updated, actor);
   return { task };
 }
 
@@ -605,7 +709,7 @@ export async function updateTaskSubmission(
     throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
   }
 
-  const task = await hydrateSingleTask(updated);
+  const task = await hydrateSingleTask(updated, actor);
   return { task };
 }
 
@@ -678,10 +782,151 @@ export async function reviewTask(
     return { updatedTask: uTask, insertedComment: cRow };
   });
 
-  const task = await hydrateSingleTask(updatedTask);
+  const task = await hydrateSingleTask(updatedTask, actor);
   const comment = serializeTaskComment({ comment: insertedComment, author });
 
   return { task, comment };
+}
+
+export async function updateMySubmission(
+  actor: AuthUser,
+  taskId: string,
+  input: UpdateMySubmissionInput
+): Promise<{ submission: SerializedTaskSubmission; task: SerializedTaskItem }> {
+  const row = await fetchTaskWithCohort(taskId);
+  if (!row) {
+    throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
+  }
+
+  await assertStudentAssignedToTask(actor.id, taskId);
+
+  if (input.status === 'done') {
+    throw new AppError(
+      403,
+      'Only a mentor or admin can approve and move a task to Done',
+      'FORBIDDEN'
+    );
+  }
+
+  const now = new Date();
+  await db
+    .insert(taskSubmissions)
+    .values({
+      taskId,
+      studentId: actor.id,
+      status: row.task.status,
+    })
+    .onConflictDoNothing({
+      target: [taskSubmissions.taskId, taskSubmissions.studentId],
+    });
+
+  const updates: Partial<typeof taskSubmissions.$inferInsert> = {
+    updatedAt: now,
+  };
+
+  if (input.submissionUrl !== undefined) {
+    updates.submissionUrl = input.submissionUrl;
+  }
+
+  if (input.status !== undefined) {
+    updates.status = input.status;
+  }
+
+  if (input.submitForReview === true) {
+    updates.status = 'in_review';
+    updates.needsChanges = false;
+    updates.submittedAt = now;
+  } else if (input.status === 'in_review') {
+    updates.submittedAt = now;
+  }
+
+  const [updated] = await db
+    .update(taskSubmissions)
+    .set(updates)
+    .where(and(eq(taskSubmissions.taskId, taskId), eq(taskSubmissions.studentId, actor.id)))
+    .returning();
+
+  if (!updated) {
+    throw new AppError(404, 'Submission not found', 'SUBMISSION_NOT_FOUND');
+  }
+
+  const task = await hydrateSingleTask(row.task, actor);
+  const submission = task.mySubmission;
+  if (!submission) {
+    throw new AppError(404, 'Submission not found', 'SUBMISSION_NOT_FOUND');
+  }
+
+  return { submission, task };
+}
+
+export async function reviewStudentSubmission(
+  actor: AuthUser,
+  taskId: string,
+  studentId: string,
+  input: ReviewTaskInput
+): Promise<{ submission: SerializedTaskSubmission; task: SerializedTaskItem }> {
+  const row = await fetchTaskWithCohort(taskId);
+  if (!row) {
+    throw new AppError(404, 'Task not found', 'TASK_NOT_FOUND');
+  }
+
+  assertMentorCohortAccess(actor, row.cohort.mentorId);
+
+  const [existing] = await db
+    .select({ id: taskSubmissions.id })
+    .from(taskSubmissions)
+    .where(and(eq(taskSubmissions.taskId, taskId), eq(taskSubmissions.studentId, studentId)))
+    .limit(1);
+
+  if (!existing) {
+    const [assignment] = await db
+      .select({ taskId: taskAssignees.taskId })
+      .from(taskAssignees)
+      .where(and(eq(taskAssignees.taskId, taskId), eq(taskAssignees.studentId, studentId)))
+      .limit(1);
+
+    if (!assignment) {
+      throw new AppError(404, 'Submission not found for this student', 'SUBMISSION_NOT_FOUND');
+    }
+
+    await db
+      .insert(taskSubmissions)
+      .values({
+        taskId,
+        studentId,
+        status: row.task.status,
+      })
+      .onConflictDoNothing({
+        target: [taskSubmissions.taskId, taskSubmissions.studentId],
+      });
+  }
+
+  const now = new Date();
+  const isApproved = input.decision === 'approved';
+  const [updated] = await db
+    .update(taskSubmissions)
+    .set({
+      status: isApproved ? 'done' : 'in_progress',
+      needsChanges: !isApproved,
+      reviewedBy: actor.id,
+      reviewedAt: now,
+      reviewNote: input.note !== undefined ? input.note : null,
+      updatedAt: now,
+    })
+    .where(and(eq(taskSubmissions.taskId, taskId), eq(taskSubmissions.studentId, studentId)))
+    .returning();
+
+  if (!updated) {
+    throw new AppError(404, 'Submission not found for this student', 'SUBMISSION_NOT_FOUND');
+  }
+
+  const task = await hydrateSingleTask(row.task, actor);
+  const submission = task.submissions.find((s) => s.studentId === studentId);
+  if (!submission) {
+    throw new AppError(404, 'Submission not found for this student', 'SUBMISSION_NOT_FOUND');
+  }
+
+  return { submission, task };
 }
 
 export async function addTaskComment(
@@ -759,6 +1004,7 @@ export async function uploadTaskAttachment(
       .values({
         taskId,
         uploadedBy: actor.id,
+        studentId: actor.role === 'student' ? actor.id : null,
         fileName: uploaded.originalName,
         fileUrl: uploaded.storedRef,
         mimeType: uploaded.mimeType,

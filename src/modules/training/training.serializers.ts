@@ -17,6 +17,7 @@ type UserRow = typeof users.$inferSelect;
 
 export type CohortStatus = CohortRow['status'];
 export type StudentStatus = EnrollmentRow['status'];
+export type PaymentType = PaymentRow['type'];
 export type PaymentMethod = PaymentRow['method'];
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
 
@@ -60,6 +61,8 @@ export interface FinanceSummary {
   discountAmount: number;
   discountReason: string | null;
   netPrice: number;
+  grossPaid: number;
+  totalRefunded: number;
   totalPaid: number;
   remaining: number;
   percentPaid: number;
@@ -88,6 +91,7 @@ export interface SerializedPayment {
   studentId: string;
   cohortId: string;
   amount: number;
+  type: PaymentType;
   date: string;
   method: PaymentMethod;
   receiptUrl: string | null;
@@ -173,7 +177,9 @@ export function serializeMentor(
 /**
  * Unified student financial position formulas:
  * - netPrice = Math.max(0, basePrice - discountAmount)
- * - totalPaid = sum(payments.amount)
+ * - grossPaid = sum(payments.amount where type = 'payment')
+ * - totalRefunded = sum(payments.amount where type = 'refund')
+ * - totalPaid = Math.max(0, grossPaid - totalRefunded)
  * - remaining = status === 'dropped' ? 0 : Math.max(0, netPrice - totalPaid)
  * - percentPaid = netPrice > 0 ? Math.min(100, Math.round((totalPaid / netPrice) * 100)) : 100
  * - paymentStatus = remaining === 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'unpaid'
@@ -185,12 +191,15 @@ export function calculateFinanceSummary(input: {
   discountReason: string | null;
   status: StudentStatus;
   nextDueDate: string | null;
-  totalPaid: number;
+  grossPaid: number;
+  totalRefunded?: number;
   today?: string;
 }): FinanceSummary {
   const today = input.today ?? todayIsoDate();
   const netPrice = Math.max(0, input.basePrice - input.discountAmount);
-  const totalPaid = input.totalPaid;
+  const grossPaid = input.grossPaid;
+  const totalRefunded = input.totalRefunded ?? 0;
+  const totalPaid = Math.max(0, grossPaid - totalRefunded);
   const remaining =
     input.status === 'dropped' ? 0 : Math.max(0, netPrice - totalPaid);
   const percentPaid =
@@ -208,6 +217,8 @@ export function calculateFinanceSummary(input: {
     discountAmount: input.discountAmount,
     discountReason: input.discountReason ?? null,
     netPrice,
+    grossPaid,
+    totalRefunded,
     totalPaid,
     remaining,
     percentPaid,
@@ -240,6 +251,7 @@ export function serializePayment(payment: PaymentRow): SerializedPayment {
     studentId: payment.studentId,
     cohortId: payment.cohortId,
     amount: payment.amount,
+    type: payment.type,
     date: payment.date,
     method: payment.method,
     receiptUrl: payment.receiptUrl ?? null,
@@ -270,7 +282,8 @@ export function serializeStudentListItem(input: {
   cohort: CohortRow;
   track: TrackRow;
   mentor: UserRow;
-  totalPaid: number;
+  grossPaid: number;
+  totalRefunded?: number;
   today?: string;
 }): SerializedStudentListItem {
   return {
@@ -287,7 +300,8 @@ export function serializeStudentListItem(input: {
       discountReason: input.enrollment.discountReason,
       status: input.enrollment.status,
       nextDueDate: input.enrollment.nextDueDate,
-      totalPaid: input.totalPaid,
+      grossPaid: input.grossPaid,
+      totalRefunded: input.totalRefunded ?? 0,
       today: input.today,
     }),
     createdAt: input.enrollment.createdAt.toISOString(),

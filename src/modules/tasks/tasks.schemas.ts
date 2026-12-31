@@ -115,10 +115,26 @@ export const taskAttachmentParamsSchema = z.object({
   attachmentId: z.string().uuid('Invalid attachment ID UUID parameter'),
 });
 
+export const taskSubmissionParamsSchema = z.object({
+  id: z.string().uuid('Invalid task ID UUID parameter'),
+  studentId: z.string().uuid('Invalid student ID UUID parameter'),
+});
+
+export const updateMySubmissionSchema = z
+  .object({
+    status: taskStatusSchema.optional(),
+    submissionUrl: submissionUrlSchema.optional(),
+    submitForReview: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided for submission update',
+  });
+
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 export type MoveTaskInput = z.infer<typeof moveTaskSchema>;
 export type UpdateSubmissionInput = z.infer<typeof updateSubmissionSchema>;
+export type UpdateMySubmissionInput = z.infer<typeof updateMySubmissionSchema>;
 export type ReviewTaskInput = z.infer<typeof reviewTaskSchema>;
 export type CreateTaskCommentInput = z.infer<typeof createTaskCommentSchema>;

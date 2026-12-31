@@ -5,6 +5,7 @@ import {
   db,
   enrollments,
   financeExpenses,
+  getTxDb,
   mentorPayouts,
   payments,
   tracks,
@@ -25,6 +26,7 @@ import {
   CreateExpenseInput,
   CreateMentorPayoutInput,
   CreatePaymentInput,
+  CreateRefundInput,
   ListFinanceEnrollmentsQuery,
   PayMentorPayoutInput,
   UpdateDiscountInput,
@@ -53,9 +55,14 @@ const studentUsers = alias(users, 'finance_student_user');
 const mentorUsers = alias(users, 'finance_mentor_user');
 
 interface PaymentAgg {
+  grossPaid: number;
+  totalRefunded: number;
   totalPaid: number;
   count: number;
 }
+
+const grossPaidSumSql = sql<number>`coalesce(sum(case when ${payments.type} = 'payment' then ${payments.amount} else 0 end), 0)::double precision`;
+const totalRefundedSumSql = sql<number>`coalesce(sum(case when ${payments.type} = 'refund' then ${payments.amount} else 0 end), 0)::double precision`;
 
 async function getPaymentAggMap(enrollmentIds: string[]): Promise<Map<string, PaymentAgg>> {
   const map = new Map<string, PaymentAgg>();
@@ -64,7 +71,8 @@ async function getPaymentAggMap(enrollmentIds: string[]): Promise<Map<string, Pa
   const rows = await db
     .select({
       enrollmentId: payments.enrollmentId,
-      totalPaid: sql<number>`coalesce(sum(${payments.amount}), 0)::double precision`,
+      grossPaid: grossPaidSumSql,
+      totalRefunded: totalRefundedSumSql,
       count: sql<number>`count(*)::int`,
     })
     .from(payments)
@@ -72,41 +80,62 @@ async function getPaymentAggMap(enrollmentIds: string[]): Promise<Map<string, Pa
     .groupBy(payments.enrollmentId);
 
   for (const row of rows) {
+    const grossPaid = roundMoney(Number(row.grossPaid) || 0);
+    const totalRefunded = roundMoney(Number(row.totalRefunded) || 0);
     map.set(row.enrollmentId, {
-      totalPaid: roundMoney(Number(row.totalPaid) || 0),
+      grossPaid,
+      totalRefunded,
+      totalPaid: Math.max(0, roundMoney(grossPaid - totalRefunded)),
       count: Number(row.count) || 0,
     });
   }
   return map;
 }
 
-async function getEnrollmentTotalPaid(enrollmentId: string): Promise<number> {
-  const [row] = await db
+async function getEnrollmentPaymentBreakdown(
+  enrollmentId: string,
+  executor: Pick<typeof db, 'select'> = db
+): Promise<{ grossPaid: number; totalRefunded: number; netPaid: number }> {
+  const [row] = await executor
     .select({
-      totalPaid: sql<number>`coalesce(sum(${payments.amount}), 0)::double precision`,
+      grossPaid: grossPaidSumSql,
+      totalRefunded: totalRefundedSumSql,
     })
     .from(payments)
     .where(eq(payments.enrollmentId, enrollmentId));
 
-  return roundMoney(Number(row?.totalPaid) || 0);
+  const grossPaid = roundMoney(Number(row?.grossPaid) || 0);
+  const totalRefunded = roundMoney(Number(row?.totalRefunded) || 0);
+  return {
+    grossPaid,
+    totalRefunded,
+    netPaid: Math.max(0, roundMoney(grossPaid - totalRefunded)),
+  };
 }
 
 async function computeEnrollmentFinanceSummary(
-  enrollment: typeof enrollments.$inferSelect
+  enrollment: typeof enrollments.$inferSelect,
+  executor: Pick<typeof db, 'select'> = db
 ): Promise<FinanceSummary> {
-  const totalPaid = await getEnrollmentTotalPaid(enrollment.id);
+  const { grossPaid, totalRefunded } = await getEnrollmentPaymentBreakdown(
+    enrollment.id,
+    executor
+  );
   const summary = calculateFinanceSummary({
     basePrice: enrollment.basePrice,
     discountAmount: enrollment.discountAmount,
     discountReason: enrollment.discountReason,
     status: enrollment.status,
     nextDueDate: enrollment.nextDueDate,
-    totalPaid,
+    grossPaid,
+    totalRefunded,
   });
 
   return {
     ...summary,
     netPrice: roundMoney(summary.netPrice),
+    grossPaid: roundMoney(summary.grossPaid),
+    totalRefunded: roundMoney(summary.totalRefunded),
     totalPaid: roundMoney(summary.totalPaid),
     remaining: roundMoney(summary.remaining),
   };
@@ -136,7 +165,8 @@ async function computeCompanyAccountsSummary(): Promise<CompanyAccountsSummary> 
   const [[paymentSumRow], [expenseSumRow]] = await Promise.all([
     db
       .select({
-        collected: sql<number>`coalesce(sum(${payments.amount}), 0)::double precision`,
+        grossCollected: grossPaidSumSql,
+        totalRefunded: totalRefundedSumSql,
       })
       .from(payments),
     db
@@ -146,13 +176,17 @@ async function computeCompanyAccountsSummary(): Promise<CompanyAccountsSummary> 
       .from(financeExpenses),
   ]);
 
-  const collected = roundMoney(Number(paymentSumRow?.collected) || 0);
+  const grossCollected = roundMoney(Number(paymentSumRow?.grossCollected) || 0);
+  const totalRefunded = roundMoney(Number(paymentSumRow?.totalRefunded) || 0);
+  const collected = Math.max(0, roundMoney(grossCollected - totalRefunded));
   const mentorShare = roundMoney(collected * 0.5);
   const expenses = roundMoney(Number(expenseSumRow?.expenses) || 0);
   const cashAfterExpenses = roundMoney(collected - expenses);
   const netProfit = roundMoney(collected - mentorShare - expenses);
 
   return {
+    grossCollected,
+    totalRefunded,
     collected,
     mentorShare,
     expenses,
@@ -172,19 +206,26 @@ export async function getFinanceSummary(): Promise<FinanceKpiSummary> {
 
   let netExpected = 0;
   let totalCollected = 0;
+  let totalRefunded = 0;
   let totalRemaining = 0;
   let totalDiscounts = 0;
   let overdueCount = 0;
 
   for (const e of enrollmentRows) {
-    const totalPaid = aggMap.get(e.id)?.totalPaid ?? 0;
+    const agg = aggMap.get(e.id) ?? {
+      grossPaid: 0,
+      totalRefunded: 0,
+      totalPaid: 0,
+      count: 0,
+    };
     const summary = calculateFinanceSummary({
       basePrice: e.basePrice,
       discountAmount: e.discountAmount,
       discountReason: e.discountReason,
       status: e.status,
       nextDueDate: e.nextDueDate,
-      totalPaid,
+      grossPaid: agg.grossPaid,
+      totalRefunded: agg.totalRefunded,
       today,
     });
 
@@ -193,6 +234,7 @@ export async function getFinanceSummary(): Promise<FinanceKpiSummary> {
       totalDiscounts += e.discountAmount;
     }
     totalCollected += summary.totalPaid;
+    totalRefunded += summary.totalRefunded;
     totalRemaining += summary.remaining;
     if (summary.isOverdue) {
       overdueCount += 1;
@@ -201,6 +243,7 @@ export async function getFinanceSummary(): Promise<FinanceKpiSummary> {
 
   netExpected = roundMoney(netExpected);
   totalCollected = roundMoney(totalCollected);
+  totalRefunded = roundMoney(totalRefunded);
   totalRemaining = roundMoney(totalRemaining);
   totalDiscounts = roundMoney(totalDiscounts);
 
@@ -210,6 +253,7 @@ export async function getFinanceSummary(): Promise<FinanceKpiSummary> {
   return {
     netExpected,
     totalCollected,
+    totalRefunded,
     totalRemaining,
     totalDiscounts,
     collectionRate,
@@ -256,14 +300,20 @@ export async function listFinanceEnrollments(
   const today = todayIsoDate();
 
   let items = rows.map((row) => {
-    const agg = aggMap.get(row.enrollment.id) ?? { totalPaid: 0, count: 0 };
+    const agg = aggMap.get(row.enrollment.id) ?? {
+      grossPaid: 0,
+      totalRefunded: 0,
+      totalPaid: 0,
+      count: 0,
+    };
     return serializeFinanceEnrollment({
       enrollment: row.enrollment,
       student: row.student,
       cohort: row.cohort,
       track: row.track,
       mentor: row.mentor,
-      totalPaid: agg.totalPaid,
+      grossPaid: agg.grossPaid,
+      totalRefunded: agg.totalRefunded,
       paymentsCount: agg.count,
       today,
     });
@@ -440,6 +490,7 @@ export async function createPayment(
       studentId: enrollment.studentId,
       cohortId: enrollment.cohortId,
       amount: roundMoney(input.amount),
+      type: 'payment',
       date: input.date,
       method: input.method,
       receiptUrl,
@@ -457,6 +508,107 @@ export async function createPayment(
   return {
     payment: await serializePaymentWithUrl(created),
     financeSummary,
+  };
+}
+
+export async function createRefund(
+  enrollmentId: string,
+  input: CreateRefundInput,
+  file?: Express.Multer.File
+) {
+  const [enrollment] = await db
+    .select()
+    .from(enrollments)
+    .where(eq(enrollments.id, enrollmentId))
+    .limit(1);
+
+  if (!enrollment) {
+    throw new AppError(404, 'Enrollment not found', 'ENROLLMENT_NOT_FOUND');
+  }
+
+  const refundAmount = roundMoney(input.amount);
+  const initialBreakdown = await getEnrollmentPaymentBreakdown(enrollmentId);
+  if (refundAmount > initialBreakdown.netPaid) {
+    throw new AppError(
+      400,
+      `Refund amount (${refundAmount}) exceeds net paid balance (${initialBreakdown.netPaid})`,
+      'REFUND_EXCEEDS_PAID'
+    );
+  }
+
+  let receiptUrl = input.receiptUrl ?? null;
+  let receiptName = input.receiptName ?? null;
+
+  if (file) {
+    const uploaded = await uploadFile({
+      buffer: file.buffer,
+      originalName: file.originalname,
+      mimeType: file.mimetype,
+      folder: 'receipts',
+    });
+    receiptUrl = uploaded.storedRef;
+    receiptName = uploaded.originalName;
+  }
+
+  const result = await getTxDb().transaction(async (tx) => {
+    const breakdown = await getEnrollmentPaymentBreakdown(enrollmentId, tx);
+    if (refundAmount > breakdown.netPaid) {
+      throw new AppError(
+        400,
+        `Refund amount (${refundAmount}) exceeds net paid balance (${breakdown.netPaid})`,
+        'REFUND_EXCEEDS_PAID'
+      );
+    }
+
+    const [created] = await tx
+      .insert(payments)
+      .values({
+        enrollmentId: enrollment.id,
+        studentId: enrollment.studentId,
+        cohortId: enrollment.cohortId,
+        amount: refundAmount,
+        type: 'refund',
+        date: input.date,
+        method: input.method,
+        receiptUrl,
+        receiptName,
+        note: input.note ?? null,
+      })
+      .returning();
+
+    if (!created) {
+      throw new AppError(500, 'Failed to record refund', 'INTERNAL_SERVER_ERROR');
+    }
+
+    let currentEnrollment = enrollment;
+    if (input.markAsDropped && enrollment.status !== 'dropped') {
+      const [updatedEnrollment] = await tx
+        .update(enrollments)
+        .set({
+          status: 'dropped',
+          updatedAt: new Date(),
+        })
+        .where(eq(enrollments.id, enrollmentId))
+        .returning();
+
+      if (updatedEnrollment) {
+        currentEnrollment = updatedEnrollment;
+      }
+    }
+
+    const financeSummary = await computeEnrollmentFinanceSummary(currentEnrollment, tx);
+
+    return {
+      created,
+      financeSummary,
+      status: currentEnrollment.status,
+    };
+  });
+
+  return {
+    refund: await serializePaymentWithUrl(result.created),
+    financeSummary: result.financeSummary,
+    status: result.status,
   };
 }
 
@@ -493,6 +645,19 @@ export async function updatePayment(
 
   if (!existingPayment) {
     throw new AppError(404, 'Payment not found', 'PAYMENT_NOT_FOUND');
+  }
+
+  if (existingPayment.type === 'refund' && input.amount !== undefined) {
+    const breakdown = await getEnrollmentPaymentBreakdown(enrollmentId);
+    const otherRefunds = roundMoney(Math.max(0, breakdown.totalRefunded - existingPayment.amount));
+    const maxAllowedRefund = roundMoney(Math.max(0, breakdown.grossPaid - otherRefunds));
+    if (roundMoney(input.amount) > maxAllowedRefund) {
+      throw new AppError(
+        400,
+        `Refund amount (${roundMoney(input.amount)}) exceeds net paid balance (${maxAllowedRefund})`,
+        'REFUND_EXCEEDS_PAID'
+      );
+    }
   }
 
   const updates: Partial<typeof payments.$inferInsert> = {
@@ -549,7 +714,7 @@ export async function deletePayment(enrollmentId: string, paymentId: string) {
   const [deleted] = await db
     .delete(payments)
     .where(and(eq(payments.id, paymentId), eq(payments.enrollmentId, enrollmentId)))
-    .returning({ id: payments.id });
+    .returning({ id: payments.id, type: payments.type });
 
   if (!deleted) {
     throw new AppError(404, 'Payment not found', 'PAYMENT_NOT_FOUND');
@@ -558,7 +723,10 @@ export async function deletePayment(enrollmentId: string, paymentId: string) {
   const financeSummary = await computeEnrollmentFinanceSummary(enrollment);
 
   return {
-    message: 'Payment deleted successfully',
+    message:
+      deleted.type === 'refund'
+        ? 'Refund deleted successfully'
+        : 'Payment deleted successfully',
     financeSummary,
   };
 }
@@ -653,7 +821,8 @@ export async function listMentorPayouts(): Promise<{
       .orderBy(desc(mentorPayouts.createdAt)),
     db
       .select({
-        studentCollected: sql<number>`coalesce(sum(${payments.amount}), 0)::double precision`,
+        grossCollected: grossPaidSumSql,
+        totalRefunded: totalRefundedSumSql,
       })
       .from(payments),
   ]);
@@ -666,7 +835,9 @@ export async function listMentorPayouts(): Promise<{
     })
   );
 
-  const studentCollected = roundMoney(Number(paymentSumRow?.studentCollected) || 0);
+  const grossCollected = roundMoney(Number(paymentSumRow?.grossCollected) || 0);
+  const totalRefunded = roundMoney(Number(paymentSumRow?.totalRefunded) || 0);
+  const studentCollected = Math.max(0, roundMoney(grossCollected - totalRefunded));
   const totalMentorPaid = roundMoney(
     serializedPayouts.reduce((sum, p) => sum + p.paidAmount, 0)
   );

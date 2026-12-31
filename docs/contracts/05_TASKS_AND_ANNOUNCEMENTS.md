@@ -47,6 +47,7 @@ export interface TaskAttachment {
   id: string;
   taskId: string;
   uploadedBy: string;
+  studentId: string | null; // null = general task attachment (admin/mentor), UUID = student submission file
   fileName: string;
   fileUrl: string; // Signed URL (or /uploads/... locally), refreshed on every GET
   mimeType:
@@ -62,6 +63,30 @@ export interface TaskAttachment {
     | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
   sizeBytes: number;
   createdAt: string; // ISO-8601
+}
+
+export interface TaskSubmissionSummary {
+  total: number;
+  submitted: number;
+  inReview: number;
+  done: number;
+}
+
+export interface TaskSubmission {
+  id: string;
+  taskId: string;
+  studentId: string;
+  student: TaskAssignee;
+  status: TaskStatus;
+  submissionUrl: string | null;
+  needsChanges: boolean;
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  submittedAt: string | null; // ISO-8601
+  reviewedAt: string | null; // ISO-8601
+  attachments: TaskAttachment[];
+  createdAt: string; // ISO-8601
+  updatedAt: string; // ISO-8601
 }
 
 export interface TaskItem {
@@ -81,7 +106,10 @@ export interface TaskItem {
   assignees: TaskAssignee[];
   commentsCount: number;
   comments: TaskComment[];
-  attachments: TaskAttachment[];
+  attachments: TaskAttachment[]; // For students: only general (studentId=null) + own attachments
+  submissionSummary: TaskSubmissionSummary;
+  mySubmission: TaskSubmission | null; // Populated for students only; null for admin/mentor
+  submissions: TaskSubmission[]; // Full list for admin/mentor; only own submission (or []) for students
   createdAt: string; // ISO-8601
   updatedAt: string; // ISO-8601
 }
@@ -127,8 +155,10 @@ export interface Announcement {
 | `POST /api/v1/tasks` | Any cohort | Own cohorts only | `403` |
 | `PATCH /api/v1/tasks/:id` | Any task | Own cohort tasks only | `403` |
 | `PATCH /api/v1/tasks/:id/move` | Any status | Own cohort, any status | Assigned tasks only; **cannot move to `done`** (`403`) |
-| `PATCH /api/v1/tasks/:id/submission` | Any task | Own cohort tasks | Assigned tasks only (`403` otherwise) |
-| `POST /api/v1/tasks/:id/review` | Any task | Own cohort tasks only | `403` |
+| `PATCH /api/v1/tasks/:id/submission` | Any task | Own cohort tasks | Assigned tasks only (`403` otherwise) — legacy |
+| `PATCH /api/v1/tasks/:id/my-submission` | `403` | `403` | Assigned tasks only; **cannot set `done`** (`403`) |
+| `POST /api/v1/tasks/:id/review` | Any task | Own cohort tasks only | `403` — legacy |
+| `POST /api/v1/tasks/:id/submissions/:studentId/review` | Any task | Own cohort tasks only | `403` |
 | `POST /api/v1/tasks/:id/comments` | Any task | Own cohort tasks only | Own cohort tasks only |
 | `POST /api/v1/tasks/:id/attachments` | Any task | Own cohort tasks only | Assigned tasks or own cohort only |
 | `DELETE /api/v1/tasks/:id/attachments/:attachmentId` | Any attachment | Own cohort tasks or own uploads | Own uploads only (`403` otherwise) |
@@ -192,6 +222,14 @@ export interface Announcement {
         }
       ],
       "attachments": [],
+      "submissionSummary": {
+        "total": 1,
+        "submitted": 0,
+        "inReview": 0,
+        "done": 0
+      },
+      "mySubmission": null,
+      "submissions": [],
       "createdAt": "2026-12-18T17:00:00.000Z",
       "updatedAt": "2026-12-18T18:10:00.000Z"
     }
@@ -347,13 +385,62 @@ export interface Announcement {
 }
 ```
 
-### 9. Upload Task Attachment
+### 9. Update My Personal Submission (Student)
+`PATCH /api/v1/tasks/:id/my-submission`
+
+- Allowed role: `student` (must be assigned to the task).
+- Students **cannot** set `status: "done"` (`403 FORBIDDEN`).
+- When `submitForReview: true`, automatically sets `status = "in_review"`, `needsChanges = false`, and `submittedAt = now()`.
+
+**Request Body:**
+```json
+{
+  "status": "in_progress",
+  "submissionUrl": "https://github.com/codiz/my-pr",
+  "submitForReview": true
+}
+```
+
+**Response `200 OK`:**
+```json
+{
+  "submission": { "...TaskSubmission" },
+  "task": { "...TaskItem" }
+}
+```
+
+### 10. Review Student Submission (Admin / Mentor)
+`POST /api/v1/tasks/:id/submissions/:studentId/review`
+
+- Allowed roles: `admin`, `mentor` (own cohort only).
+- `decision: "approved"` -> `status = "done"`, `needsChanges = false`, `reviewedBy = user.id`, `reviewedAt = now()`, `reviewNote = note`.
+- `decision: "changes_requested"` -> `status = "in_progress"`, `needsChanges = true`, `reviewedBy = user.id`, `reviewedAt = now()`, `reviewNote = note`.
+
+**Request Body:**
+```json
+{
+  "decision": "approved",
+  "note": "Clean code and responsive layout!"
+}
+```
+
+**Response `200 OK`:**
+```json
+{
+  "submission": { "...TaskSubmission" },
+  "task": { "...TaskItem" }
+}
+```
+
+### 11. Upload Task Attachment
 `POST /api/v1/tasks/:id/attachments`
 
 - Content-Type: `multipart/form-data`
 - Field name: `file`
 - Allowed MIME types: `image/png`, `image/jpeg`, `image/webp`, `application/pdf`, `application/zip`, `text/plain`, `application/msword` (.doc), `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (.docx), `application/vnd.ms-excel` (.xls), `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` (.xlsx)
 - Max size: **10 MB**
+- When uploaded by a `student`, `studentId` is automatically set to `user.id` (personal submission attachment).
+- When uploaded by `admin` or `mentor`, `studentId` is automatically set to `null` (general task attachment).
 
 **Response `201 Created`:**
 ```json
@@ -362,6 +449,7 @@ export interface Announcement {
     "id": "e3333333-4444-4555-8666-777788889999",
     "taskId": "b62f7c1e-2f40-4ef3-97c3-43f1c7a4e001",
     "uploadedBy": "9a8b7c6d-1234-4567-8901-abcdef123456",
+    "studentId": "9a8b7c6d-1234-4567-8901-abcdef123456",
     "fileName": "wireframe.png",
     "fileUrl": "https://storage.example.com/task-attachments/17976...-wireframe.png?signature=...",
     "mimeType": "image/png",
@@ -371,7 +459,7 @@ export interface Announcement {
 }
 ```
 
-### 10. Delete Task Attachment
+### 12. Delete Task Attachment
 `DELETE /api/v1/tasks/:id/attachments/:attachmentId`
 
 - Deletes the file from object storage (or local uploads directory) and removes the row from `task_attachments`.
@@ -385,7 +473,7 @@ export interface Announcement {
 }
 ```
 
-### 11. Delete Task
+### 13. Delete Task
 `DELETE /api/v1/tasks/:id`
 
 **Response `200 OK`:**
@@ -463,5 +551,5 @@ export interface Announcement {
 | `400` | `VALIDATION_ERROR`, `STUDENT_NOT_IN_COHORT`, `FILE_REQUIRED`, `INVALID_FILE_TYPE`, `FILE_TOO_LARGE` |
 | `401` | `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED` |
 | `403` | `FORBIDDEN` |
-| `404` | `TASK_NOT_FOUND`, `ATTACHMENT_NOT_FOUND`, `COHORT_NOT_FOUND`, `ANNOUNCEMENT_NOT_FOUND` |
+| `404` | `TASK_NOT_FOUND`, `ATTACHMENT_NOT_FOUND`, `SUBMISSION_NOT_FOUND`, `COHORT_NOT_FOUND`, `ANNOUNCEMENT_NOT_FOUND` |
 | `500` | `INTERNAL_SERVER_ERROR` |
